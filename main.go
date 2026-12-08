@@ -1,18 +1,25 @@
 package main
 
+//go:generate go run ./tools/genrsrc -out .
+
 import (
 	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 func printUsage() {
-	fmt.Println(`================================================================================
-  ChronoTrident (时序三叉戟) - Runtime Subsystem Resurrector for Win11 & Hybrid Silicon
+	fmt.Printf(`================================================================================
+  ChronoTrident (时序三叉戟) %s [%s/%s]
+  Zero-Tamper Runtime Subsystem Resurrector for Win11 & Hybrid Silicon
 ================================================================================
 Usage:
+  0. Launch Native Win32 GUI Installer (Default when double-clicked):
+     chronotrident.exe [--gui]
+
   1. Install IFEO Debugger Hook (Survives all Windows Updates automatically):
      chronotrident.exe --install-ifeo [--with-cpl]
 
@@ -22,25 +29,77 @@ Usage:
   3. IFEO Debugger Trigger (Invoked automatically by Windows Kernel):
      chronotrident.exe --ifeo <TargetExePath> [Args...]
 
-  4. Scan PE Binary (ieframe.dll / inetcpl.cpl) for SBE & Homepage Patch Points:
+  4. Scan PE Binary (ieframe.dll / inetcpl.cpl / iexplore.exe) for Patch Points:
      chronotrident.exe --scan <file1.dll> [file2.cpl ...]
 
   5. Offline Disk Patch PE Binary (Updates PE CheckSum automatically):
      chronotrident.exe --patch-file <src.dll> [dst.dll]
-================================================================================`)
+
+  6. Show Version Information:
+     chronotrident.exe --version
+================================================================================
+`, Version, runtime.GOOS, runtime.GOARCH)
+}
+
+func parseGUIOptions(args []string) GUIOptions {
+	opts := GUIOptions{
+		InstallOpts: InstallOptions{
+			HookControlPanel:   true,
+			RestoreAdv64Option: true,
+			EnableIsolation64:  false,
+			CreateDesktopIcon:  true,
+		},
+		UninstallOpt: UninstallOptions{
+			RemoveDesktopIcon: true,
+			RemoveInstalled:   true,
+		},
+	}
+	for _, a := range args {
+		switch a {
+		case "--auto-install":
+			opts.AutoAction = "install"
+		case "--auto-uninstall":
+			opts.AutoAction = "uninstall"
+		case "--no-cpl":
+			opts.InstallOpts.HookControlPanel = false
+		case "--with-cpl":
+			opts.InstallOpts.HookControlPanel = true
+		case "--no-adv64":
+			opts.InstallOpts.RestoreAdv64Option = false
+		case "--iso64":
+			opts.InstallOpts.EnableIsolation64 = true
+		case "--no-shortcut":
+			opts.InstallOpts.CreateDesktopIcon = false
+		}
+	}
+	return opts
 }
 
 func main() {
-	attachParentConsole()
 	args := os.Args[1:]
-	if len(args) == 0 {
-		printUsage()
-		return
+
+	// Fast path: IFEO kernel interceptor must execute immediately with zero UI or console attachment.
+	if len(args) > 0 && args[0] == "--ifeo" {
+		os.Exit(RunIFEOInterceptor(args[1:]))
 	}
 
+	// Default double-click experience on Windows: launch Pure-Go Native Win32 GUI Installer.
+	if len(args) == 0 {
+		os.Exit(RunGUIInstaller(parseGUIOptions(nil)))
+	}
+	if args[0] == "--gui" {
+		os.Exit(RunGUIInstaller(parseGUIOptions(args[1:])))
+	}
+
+	// CLI modes: attach to parent console when invoked from cmd.exe / PowerShell.
+	attachParentConsole()
+
 	switch args[0] {
-	case "--ifeo":
-		os.Exit(RunIFEOInterceptor(args[1:]))
+	case "--version", "-v":
+		fmt.Printf("ChronoTrident %s (commit %s, built %s, %s/%s)\n", Version, Commit, BuildDate, runtime.GOOS, runtime.GOARCH)
+
+	case "--help", "-h", "/?":
+		printUsage()
 
 	case "--install-ifeo":
 		withCPL := false

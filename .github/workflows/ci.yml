@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Vet, Test & Cross-Compile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+
+      - name: Run unit tests
+        run: go test -v -race ./...
+
+      - name: Run cross-platform go vet
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+          GOOS=linux   GOARCH=amd64 go vet ./...
+
+      - name: Generate Windows PE resources (.syso)
+        run: go run ./tools/genrsrc -version 0.0.0 -out .
+
+      - name: Cross-compile Windows AMD64 & ARM64 GUI + Engine binaries
+        run: |
+          mkdir -p dist
+          COMMIT=$(git rev-parse --short HEAD)
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          LDFLAGS="-s -w -H=windowsgui -X main.Version=ci-${COMMIT} -X main.Commit=${COMMIT} -X main.BuildDate=${DATE}"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/chronotrident_amd64.exe .
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/chronotrident_arm64.exe .
+          ls -lh dist/
+
+      - name: Verify embedded PE resources
+        run: |
+          python3 - <<'EOF'
+          import struct
+          for path, expected_machine in [
+              ("dist/chronotrident_amd64.exe", 0x8664),
+              ("dist/chronotrident_arm64.exe", 0xAA64),
+          ]:
+              data = open(path, "rb").read()
+              pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+              machine, nsec = struct.unpack_from("<HH", data, pe_off + 4)
+              assert machine == expected_machine, f"{path}: unexpected machine 0x{machine:04X}"
+              dd_off = pe_off + 24 + 112
+              rsrc_rva, rsrc_sz = struct.unpack_from("<II", data, dd_off + 16)
+              assert rsrc_rva > 0 and rsrc_sz > 0, f"{path}: missing .rsrc resource directory"
+              print(f"[OK] {path}: machine=0x{machine:04X}, .rsrc RVA=0x{rsrc_rva:X} ({rsrc_sz} bytes)")
+          EOF
+
+      - name: Upload CI build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronotrident-ci-binaries
+          path: dist/chronotrident_*.exe
+          retention-days: 7

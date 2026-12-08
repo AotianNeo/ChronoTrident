@@ -2,7 +2,10 @@
 
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"runtime"
+)
 
 func attachParentConsole() {}
 
@@ -15,6 +18,29 @@ func InstallIFEO(alsoHookControlPanel bool) error {
 	return fmt.Errorf("IFEO registry installation is only supported on Windows")
 }
 
+func InstallWithOptions(opts InstallOptions) error {
+	return fmt.Errorf("IFEO registry installation is only supported on Windows")
+}
+
 func UninstallIFEO() error {
 	return fmt.Errorf("IFEO registry uninstallation is only supported on Windows")
+}
+
+func UninstallWithOptions(opts UninstallOptions) error {
+	return fmt.Errorf("IFEO registry uninstallation is only supported on Windows")
+}
+
+func IsElevated() bool { return false }
+
+func QuerySystemStatus() SystemStatus {
+	return SystemStatus{
+		OSName: runtime.GOOS,
+		Arch:   runtime.GOARCH,
+	}
+}
+
+func RunGUIInstaller(opts GUIOptions) int {
+	fmt.Println("[!] Native Win32 GUI installer is only supported on Windows.")
+	printUsage()
+	return 0
 }

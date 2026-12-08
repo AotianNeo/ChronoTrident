@@ -4,6 +4,8 @@
   <img src="https://img.shields.io/badge/安全体系-零磁盘篡改%20(SFC%20免疫)-success?style=for-the-badge" alt="Zero-Tamper">
   <img src="https://img.shields.io/badge/开源协议-MIT-green?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/开发语言-Go%201.22%2B-00ADD8?style=for-the-badge&logo=go" alt="Language">
+  <a href="https://github.com/AotianNeo/ChronoTrident/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/AotianNeo/ChronoTrident/ci.yml?style=for-the-badge&label=CI" alt="CI"></a>
+  <a href="https://github.com/AotianNeo/ChronoTrident/releases/latest"><img src="https://img.shields.io/github/v/release/AotianNeo/ChronoTrident?style=for-the-badge&color=0078D4" alt="Latest Release"></a>
 </p>
 
 <h1 align="center">⚡ ChronoTrident (时序三叉戟)</h1>
@@ -98,9 +100,23 @@
 
 ## 🛠️ 安装与使用指南
 
-ChronoTrident 采用 Go 语言编译为单一绿色无依赖的原生二进制可执行程序。
+ChronoTrident 采用纯 Go 编译为单一绿色无依赖、零 CGO 的原生可执行程序（约 2.3 MB），**单个文件同时集成原生 Win32 GUI 安装器、IFEO 拦截引擎与 CLI 工具**。
 
-### 🚀 一键极速部署 (需管理员权限)
+### 🖥️ 纯 Go 原生 GUI 图形化安装器（推荐）
+
+前往 [GitHub Releases](https://github.com/AotianNeo/ChronoTrident/releases/latest) 下载对应架构的可执行文件：
+- **`chronotrident_amd64.exe`** — Intel / AMD 64 位 Windows 桌面与服务器
+- **`chronotrident_arm64.exe`** — Windows on ARM（骁龙 X / SQ / Apple Silicon 虚拟机）
+
+**直接双击运行**即可打开纯 Go 编写的原生 Win32 安装与控制中心：
+- **纯 Go 零外部框架**：直接调用 Win32 原生 API（`user32` / `gdi32` / `comctl32` / `dwmapi`），支持 Per-Monitor V2 高分屏矢量缩放，并自动适配 Windows 11 浅色 / 深色主题与圆角窗口。
+- **中英文双语界面**：自动识别系统语言，右上角支持一键实时切换 `中文` / `EN`。
+- **实时内核遥测看板**：动态展示系统版本、架构、权限态、IFEO 拦截状态、控制面板主页复原、Edge BHO 防护及 `PROTECTEDMODE64` 状态。
+- **无感 UAC 自动提权**：普通用户双击即可立即查看状态和执行特征码自检；点击「一键安装」或「卸载还原」时自动拉起 UAC 提权并续跑安装流程。
+- **并发特征码自检**：多线程并发扫描本机 `ieframe.dll`、`inetcpl.cpl` 与 WoA `iexplore.exe`，实时校验所有运行时补丁锚点 RVA。
+- **高级选项原地复原**：默认恢复 Internet 选项中被微软隐藏的「针对增强保护模式启用 64 位进程」复选框（`inetcpl.cpl,-4755`），并提供一键启动 IE 与打开 Internet 选项入口。
+
+### 🚀 命令行一键极速部署（需管理员权限）
 
 以管理员身份打开 CMD 或 PowerShell，运行：
 
@@ -110,11 +126,11 @@ chronotrident.exe --install-ifeo --with-cpl
 ```
 
 执行后程序会自动完成：
-1. 复制自身至受保护的系统级目录 `C:\ProgramData\ChronoTrident\chronotrident.exe`。
+1. 复制自身至受保护的系统级目录 `C:\ProgramData\ChronoTrident\chronotrident.exe`（支持 IE 运行期间原子重命名热升级）。
 2. 注册 `iexplore.exe`、`rundll32.exe` 和 `control.exe` 的 IFEO 映像劫持调试器。
-3. 注入 Edge 反重定向组策略。
-4. 深度清除残留 BHO 劫持键值。
-5. 在当前用户桌面自动生成可正常使用的 Internet Explorer 快捷方式。
+3. 注入 Edge 反重定向组策略并深度清除残留 BHO 劫持键值。
+4. 恢复 Internet 选项高级面板中的 `PROTECTEDMODE64` 64 位增强保护复选框。
+5. 在公共桌面自动生成可正常使用的 Internet Explorer 快捷方式。
 
 ### 🧹 零残留平滑卸载
 
@@ -206,21 +222,28 @@ ChronoTrident 将跳转条件字 `0F 84` (`je`) 动态篡改为 `90 E9` (`nop; j
 
 ---
 
-## 💻 源码编译构建指南
+## 💻 源码编译构建与 GitHub Actions 自动发布
 
-ChronoTrident 拥有纯净的工程设计，零 CGo 依赖，支持在 macOS、Linux 或 Windows 本机交叉编译：
+ChronoTrident 拥有纯净的工程设计，零 CGO 依赖，内置纯 Go 编写的 PE 资源生成器 `tools/genrsrc`（自动内嵌多分辨率图标、ComCtl v6 / Per-Monitor V2 高分屏清单与版本元数据），支持在 macOS、Linux 或 Windows 本机一键交叉编译：
 
 ```bash
 # 克隆仓库
 git clone https://github.com/AotianNeo/ChronoTrident.git
 cd ChronoTrident
 
+# 生成 Windows .syso 资源对象（图标 + 清单 + 版本信息）
+go generate ./...
+
 # 为 Windows x64 (AMD64) 编译
-GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o bin/chronotrident_amd64.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o bin/chronotrident_amd64.exe .
 
 # 为 Windows on ARM (ARM64) 编译
-GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o bin/chronotrident_arm64.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o bin/chronotrident_arm64.exe .
 ```
+
+### GitHub Actions 持续集成与自动发布流水线
+- **持续集成 (`.github/workflows/ci.yml`)**：每次向 `main` 分支推送或提交 PR 时，自动运行单元测试、跨架构 `go vet`、纯 Go PE 资源生成、双架构编译以及 PE `.rsrc` 节区校验。
+- **自动发布 (`.github/workflows/release.yml`)**：推送语义化版本标签（如 `git tag v1.1.0 && git push origin v1.1.0`）或在 Actions 页面手动触发 `workflow_dispatch`，自动构建并发布 `chronotrident_amd64.exe`、`chronotrident_arm64.exe`、双架构便携 ZIP 包与 `SHA256SUMS.txt` 校验文件至 GitHub Releases。
 
 ---
 

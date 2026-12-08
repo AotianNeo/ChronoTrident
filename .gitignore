@@ -1,6 +1,7 @@
-# Binaries
+# Binaries & generated Windows COFF resources
 *.exe
 *.exe~
+*.syso
 *.dll
 *.so
 *.dylib

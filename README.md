@@ -4,6 +4,8 @@
   <img src="https://img.shields.io/badge/Security-Zero--Disk--Tamper%20(SFC%20Immune)-success?style=for-the-badge" alt="Zero-Tamper">
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/badge/Language-Go%201.22%2B-00ADD8?style=for-the-badge&logo=go" alt="Language">
+  <a href="https://github.com/AotianNeo/ChronoTrident/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/AotianNeo/ChronoTrident/ci.yml?style=for-the-badge&label=CI" alt="CI"></a>
+  <a href="https://github.com/AotianNeo/ChronoTrident/releases/latest"><img src="https://img.shields.io/github/v/release/AotianNeo/ChronoTrident?style=for-the-badge&color=0078D4" alt="Latest Release"></a>
 </p>
 
 <h1 align="center">⚡ ChronoTrident (时序三叉戟)</h1>
@@ -94,9 +96,23 @@ By leveraging kernel-level **Image File Execution Options (IFEO)** and native lo
 
 ## 🛠️ Installation & Quick Start
 
-ChronoTrident is packaged as a single, zero-dependency native executable compiled in Go.
+ChronoTrident is packaged as a single, zero-dependency, zero-CGO native executable compiled in Go (~2.3 MB) that embeds both the **Pure-Go Native Win32 GUI Installer** and the **IFEO Runtime Engine / CLI**.
 
-### 🚀 One-Click Install (Admin Privileges Required)
+### 🖥️ Native Pure-Go GUI Installer (Recommended)
+
+Download the precompiled binary for your architecture from [GitHub Releases](https://github.com/AotianNeo/ChronoTrident/releases/latest):
+- **`chronotrident_amd64.exe`** — Intel / AMD 64-bit Windows
+- **`chronotrident_arm64.exe`** — Windows on ARM (Snapdragon X / SQ / Apple Silicon VM)
+
+Simply **double-click the executable** to launch the built-in Win32 Fluent GUI Installer & Control Center:
+- **Zero External Dependencies**: Pure Go calling native Win32 (`user32`, `gdi32`, `comctl32`, `dwmapi`), Per-Monitor V2 High-DPI crisp rendering, and automatic Windows 11 Light/Dark theme adaptation.
+- **Bilingual UI (`中文` / `EN`)**: Auto-detects Windows locale with instant one-click switching.
+- **Live Kernel Telemetry**: Inspects OS build, architecture, privilege status, IFEO hooks, Edge BHO presence, and `PROTECTEDMODE64` restoration in real time.
+- **Automatic UAC Elevation**: Standard users can inspect status and run PE signature self-checks immediately; clicking **Install** or **Uninstall** seamlessly elevates via UAC and executes automatically.
+- **Concurrent PE Signature Self-Check**: One-click multi-goroutine scan verifying live RVAs across `ieframe.dll`, `inetcpl.cpl`, and WoA `iexplore.exe`.
+- **64-bit EPM Control**: Automatically restores the hidden `"Enable 64-bit processes for Enhanced Protected Mode*"` checkbox (`inetcpl.cpl,-4755`) in Internet Options and lets you toggle `Isolation64Bit` safely.
+
+### 🚀 CLI One-Click Install (Admin Privileges Required)
 
 Open an elevated Command Prompt or PowerShell (`Run as Administrator`):
 
@@ -106,11 +122,11 @@ chronotrident.exe --install-ifeo --with-cpl
 ```
 
 *That's it!* ChronoTrident will:
-1. Copy itself to `C:\ProgramData\ChronoTrident\chronotrident.exe`.
+1. Copy itself to `C:\ProgramData\ChronoTrident\chronotrident.exe` (supporting atomic in-place upgrades even while IE is running).
 2. Register the IFEO Debugger keys for `iexplore.exe`, `rundll32.exe`, and `control.exe`.
-3. Configure Edge anti-redirection policies.
-4. Neutralize the Edge BHO keys.
-5. Generate an official Internet Explorer shortcut on the desktop.
+3. Configure Edge anti-redirection policies and neutralize the Edge BHO keys.
+4. Restore the missing `PROTECTEDMODE64` checkbox in Internet Options.
+5. Generate an official Internet Explorer shortcut on the Public Desktop.
 
 ### 🧹 Non-Destructive Uninstall
 
@@ -202,21 +218,28 @@ Rather than using fragile fixed offsets, ChronoTrident uses **Domain Invariant S
 
 ---
 
-## 💻 Building from Source
+## 💻 Building from Source & Automated Releases
 
-ChronoTrident has zero CGo dependencies and compiles natively from macOS, Linux, or Windows using the standard Go compiler:
+ChronoTrident has zero CGO dependencies and compiles natively from macOS, Linux, or Windows using only the standard Go compiler (including a pure-Go PE resource generator in `tools/genrsrc` that embeds multi-resolution icons, ComCtl v6 / Per-Monitor V2 DPI manifest, and `VS_VERSION_INFO`):
 
 ```bash
 # Clone the repository
 git clone https://github.com/AotianNeo/ChronoTrident.git
 cd ChronoTrident
 
+# Generate Windows .syso PE resources (Icon + Manifest + VersionInfo)
+go generate ./...
+
 # Compile for Windows x64 (AMD64)
-GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o bin/chronotrident_amd64.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o bin/chronotrident_amd64.exe .
 
 # Compile for Windows on ARM (ARM64)
-GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o bin/chronotrident_arm64.exe .
+CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o bin/chronotrident_arm64.exe .
 ```
+
+### Automated GitHub Actions Release Pipeline
+- **CI (`.github/workflows/ci.yml`)**: Runs unit tests, cross-architecture `go vet`, pure-Go resource generation, binary builds, and PE `.rsrc` integrity checks on every push and pull request.
+- **Release (`.github/workflows/release.yml`)**: Pushing any semantic version tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) or triggering manual `workflow_dispatch` automatically builds `chronotrident_amd64.exe`, `chronotrident_arm64.exe`, portable zip archives, and `SHA256SUMS.txt`, and publishes a GitHub Release.
 
 ---
 

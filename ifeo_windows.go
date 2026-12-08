@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -17,24 +18,25 @@ import (
 )
 
 const (
-	DEBUG_PROCESS                    = 0x00000001
-	DEBUG_ONLY_THIS_PROCESS          = 0x00000002
-	CREATE_UNICODE_ENVIRONMENT       = 0x00000400
-	DBG_CONTINUE                     = 0x00010002
-	DBG_EXCEPTION_NOT_HANDLED        = 0x80010001
-	EXCEPTION_DEBUG_EVENT            = 1
-	CREATE_THREAD_DEBUG_EVENT        = 2
-	CREATE_PROCESS_DEBUG_EVENT       = 3
-	EXIT_THREAD_DEBUG_EVENT          = 4
-	EXIT_PROCESS_DEBUG_EVENT         = 5
-	LOAD_DLL_DEBUG_EVENT             = 6
-	UNLOAD_DLL_DEBUG_EVENT           = 7
-	OUTPUT_DEBUG_STRING_EVENT        = 8
-	RIP_EVENT                        = 9
-	PROCESS_VM_WRITE                 = 0x0020
-	PROCESS_VM_OPERATION             = 0x0008
-	PROCESS_VM_READ                  = 0x0010
-	PROCESS_QUERY_INFORMATION        = 0x0400
+	DEBUG_PROCESS              = 0x00000001
+	DEBUG_ONLY_THIS_PROCESS    = 0x00000002
+	CREATE_UNICODE_ENVIRONMENT = 0x00000400
+	CREATE_NO_WINDOW           = 0x08000000
+	DBG_CONTINUE               = 0x00010002
+	DBG_EXCEPTION_NOT_HANDLED  = 0x80010001
+	EXCEPTION_DEBUG_EVENT      = 1
+	CREATE_THREAD_DEBUG_EVENT  = 2
+	CREATE_PROCESS_DEBUG_EVENT = 3
+	EXIT_THREAD_DEBUG_EVENT    = 4
+	EXIT_PROCESS_DEBUG_EVENT   = 5
+	LOAD_DLL_DEBUG_EVENT       = 6
+	UNLOAD_DLL_DEBUG_EVENT     = 7
+	OUTPUT_DEBUG_STRING_EVENT  = 8
+	RIP_EVENT                  = 9
+	PROCESS_VM_WRITE           = 0x0020
+	PROCESS_VM_OPERATION       = 0x0008
+	PROCESS_VM_READ            = 0x0010
+	PROCESS_QUERY_INFORMATION  = 0x0400
 )
 
 type DEBUG_EVENT struct {
@@ -82,20 +84,44 @@ type EXCEPTION_DEBUG_INFO64 struct {
 	FirstChance     uint32
 }
 
+type rtlOSVersionInfoExW struct {
+	dwOSVersionInfoSize uint32
+	dwMajorVersion      uint32
+	dwMinorVersion      uint32
+	dwBuildNumber       uint32
+	dwPlatformId        uint32
+	szCSDVersion        [128]uint16
+	wServicePackMajor   uint16
+	wServicePackMinor   uint16
+	wSuiteMask          uint16
+	wProductType        byte
+	wReserved           byte
+}
+
 var (
-	modkernel32              = windows.NewLazySystemDLL("kernel32.dll")
-	procWaitForDebugEvent    = modkernel32.NewProc("WaitForDebugEvent")
-	procContinueDebugEvent   = modkernel32.NewProc("ContinueDebugEvent")
-	procDebugActiveProcessStop = modkernel32.NewProc("DebugActiveProcessStop")
+	modkernel32                   = windows.NewLazySystemDLL("kernel32.dll")
+	modntdll                      = windows.NewLazySystemDLL("ntdll.dll")
+	modshell32                    = windows.NewLazySystemDLL("shell32.dll")
+	procWaitForDebugEvent         = modkernel32.NewProc("WaitForDebugEvent")
+	procContinueDebugEvent        = modkernel32.NewProc("ContinueDebugEvent")
+	procDebugActiveProcessStop    = modkernel32.NewProc("DebugActiveProcessStop")
 	procDebugSetProcessKillOnExit = modkernel32.NewProc("DebugSetProcessKillOnExit")
-	procWriteProcessMemory   = modkernel32.NewProc("WriteProcessMemory")
-	procReadProcessMemory    = modkernel32.NewProc("ReadProcessMemory")
-	procWow64GetThreadContext = modkernel32.NewProc("Wow64GetThreadContext")
-	procGetThreadContext     = modkernel32.NewProc("GetThreadContext")
-	procOpenThread           = modkernel32.NewProc("OpenThread")
-	procFlushInstructionCache = modkernel32.NewProc("FlushInstructionCache")
+	procWriteProcessMemory        = modkernel32.NewProc("WriteProcessMemory")
+	procReadProcessMemory         = modkernel32.NewProc("ReadProcessMemory")
+	procWow64GetThreadContext     = modkernel32.NewProc("Wow64GetThreadContext")
+	procGetThreadContext          = modkernel32.NewProc("GetThreadContext")
+	procOpenThread                = modkernel32.NewProc("OpenThread")
+	procFlushInstructionCache     = modkernel32.NewProc("FlushInstructionCache")
 	procGetFinalPathNameByHandleW = modkernel32.NewProc("GetFinalPathNameByHandleW")
-	procAttachConsole        = modkernel32.NewProc("AttachConsole")
+	procAttachConsole             = modkernel32.NewProc("AttachConsole")
+	procRtlGetVersion             = modntdll.NewProc("RtlGetVersion")
+	procShellExecuteW             = modshell32.NewProc("ShellExecuteW")
+)
+
+const (
+	installDirPath = `C:\ProgramData\ChronoTrident`
+	installedExe   = `C:\ProgramData\ChronoTrident\chronotrident.exe`
+	edgeBHOCLSID   = `{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`
 )
 
 func attachParentConsole() {
@@ -131,9 +157,8 @@ func getFilePathFromHandle(hFile windows.Handle) string {
 }
 
 func appendLog(format string, args ...any) {
-	logDir := `C:\ProgramData\ChronoTrident`
-	_ = os.MkdirAll(logDir, 0755)
-	f, err := os.OpenFile(filepath.Join(logDir, `ifeo.log`), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	_ = os.MkdirAll(installDirPath, 0755)
+	f, err := os.OpenFile(filepath.Join(installDirPath, `ifeo.log`), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
 		return
 	}
@@ -171,8 +196,8 @@ func patchLoadedModuleInMemory(hProcess windows.Handle, baseAddr uintptr, dllPat
 }
 
 // RunIFEOInterceptor launches the target process under a debug loop (bypassing IFEO recursion via DEBUG_ONLY_THIS_PROCESS),
-// intercepts LOAD_DLL_DEBUG_EVENT for ieframe.dll and inetcpl.cpl, patches the 3 SBE/Homepage functions in memory,
-// and detaches cleanly once the modules are patched.
+// intercepts LOAD_DLL_DEBUG_EVENT for ieframe.dll and inetcpl.cpl, patches the SBE/Homepage functions in memory,
+// and cleanly continues execution.
 func RunIFEOInterceptor(targetArgs []string) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -213,11 +238,9 @@ func RunIFEOInterceptor(targetArgs []string) int {
 	}
 
 	// On Windows on ARM (WoA), 64-bit Program Files\Internet Explorer\iexplore.exe has no DesktopFrameProcess
-	// and thunks to 32-bit Program Files (x86)\Internet Explorer\IEXPLORE.EXE. And in 32-bit IEXPLORE.EXE,
-	// GetNativeSystemInfo under x86 WOW64 on ARM64 returns PROCESSOR_ARCHITECTURE_AMD64 (9) instead of ARM64 (12),
-	// causing 32-bit IEXPLORE.EXE to thunk back to 64-bit iexplore.exe in an infinite ping-pong loop!
-	// Therefore, on ARM64 Windows, if a normal Frame launch of 64-bit iexplore.exe is requested, we directly
-	// redirect it to 32-bit Program Files (x86)\Internet Explorer\IEXPLORE.EXE and patch its WOW64 check!
+	// and thunks to 32-bit Program Files (x86)\Internet Explorer\IEXPLORE.EXE. Under x86 WOW64 on ARM64,
+	// GetNativeSystemInfo returns PROCESSOR_ARCHITECTURE_AMD64 (9) instead of ARM64 (12),
+	// causing an infinite ping-pong loop unless redirected directly and patched.
 	if runtime.GOARCH == "arm64" && strings.HasSuffix(strings.ToLower(exePath), `\program files\internet explorer\iexplore.exe`) {
 		if !isTabCmd {
 			x86IE := `C:\Program Files (x86)\Internet Explorer\IEXPLORE.EXE`
@@ -233,7 +256,7 @@ func RunIFEOInterceptor(targetArgs []string) int {
 	}
 
 	// If iexplore.exe does not exist at target path (e.g., removed by Win11 update),
-	// synthesize a minimal launcher or load ieframe.dll!DesktopFrameProcess directly!
+	// load ieframe.dll!DesktopFrameProcess directly in-process.
 	if _, statErr := os.Stat(exePath); os.IsNotExist(statErr) && strings.HasSuffix(strings.ToLower(exePath), "iexplore.exe") {
 		return runDirectIEHost(targetArgs[1:])
 	}
@@ -242,7 +265,6 @@ func RunIFEOInterceptor(targetArgs []string) int {
 	var pi windows.ProcessInformation
 	si.Cb = uint32(unsafe.Sizeof(si))
 
-	// Use DEBUG_ONLY_THIS_PROCESS (0x2) so child processes are handled cleanly by their own IFEO Debugger instance
 	err = windows.CreateProcess(
 		exePtr,
 		cmdLine,
@@ -262,11 +284,9 @@ func RunIFEOInterceptor(targetArgs []string) int {
 	defer windows.CloseHandle(pi.Process)
 	defer windows.CloseHandle(pi.Thread)
 
-	// Ensure child process keeps running when we detach
 	procDebugSetProcessKillOnExit.Call(0)
 
 	isInetcplHost := strings.HasSuffix(strings.ToLower(exePath), "rundll32.exe") || strings.HasSuffix(strings.ToLower(exePath), "control.exe")
-
 
 	procHandles := map[uint32]windows.Handle{
 		pi.ProcessId: pi.Process,
@@ -313,7 +333,6 @@ func RunIFEOInterceptor(targetArgs []string) int {
 					hProc = pi.Process
 				}
 				patchLoadedModuleInMemory(hProc, info.BaseOfDll, dllPath)
-				// Continue the debug loop without detaching so we maintain full control and observe all events
 				procContinueDebugEvent.Call(uintptr(ev.ProcessId), uintptr(ev.ThreadId), uintptr(DBG_CONTINUE))
 				continue
 			} else if !isInetcplHost {
@@ -322,7 +341,6 @@ func RunIFEOInterceptor(targetArgs []string) int {
 
 		case EXCEPTION_DEBUG_EVENT:
 			ex := (*EXCEPTION_DEBUG_INFO64)(unsafe.Pointer(&ev.Union[0]))
-			// 0x80000003 is STATUS_BREAKPOINT, 0x4000001F is STATUS_WX86_BREAKPOINT (initial loader breakpoints)
 			if ex.ExceptionRecord.ExceptionCode != 0x80000003 && ex.ExceptionRecord.ExceptionCode != 0x4000001F {
 				appendLog("  [!] Exception PID=%d TID=%d Code=0x%08x Addr=0x%x FirstChance=%d", ev.ProcessId, ev.ThreadId, ex.ExceptionRecord.ExceptionCode, ex.ExceptionRecord.ExceptionAddress, ex.FirstChance)
 				continueStatus = uint32(DBG_EXCEPTION_NOT_HANDLED)
@@ -348,8 +366,6 @@ func RunIFEOInterceptor(targetArgs []string) int {
 	return 0
 }
 
-// runDirectIEHost loads System32\ieframe.dll in-process, patches it in memory, and calls DesktopFrameProcess directly
-// in case C:\Program Files\Internet Explorer\iexplore.exe was deleted by a Windows 11 update.
 func runDirectIEHost(args []string) int {
 	sysDir, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -371,33 +387,268 @@ func runDirectIEHost(args []string) int {
 	return int(ret)
 }
 
-// InstallIFEO copies the current executable to C:\ProgramData\ChronoTrident\chronotrident.exe
-// and registers IFEO Debugger keys + Win10 FCK keys + IconsVisible.
-func InstallIFEO(alsoHookControlPanel bool) error {
+// IsElevated reports whether the current process holds Administrator privileges.
+func IsElevated() bool {
+	return windows.GetCurrentProcessToken().IsElevated()
+}
+
+// RelaunchElevated launches a new instance of the current executable with UAC elevation.
+func RelaunchElevated(argLine string) error {
 	selfPath, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	installDir := `C:\ProgramData\ChronoTrident`
-	if err := os.MkdirAll(installDir, 0755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", installDir, err)
+	verb, _ := syscall.UTF16PtrFromString("runas")
+	file, _ := syscall.UTF16PtrFromString(selfPath)
+	params, _ := syscall.UTF16PtrFromString(argLine)
+	r, _, callErr := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)),
+		uintptr(unsafe.Pointer(params)),
+		0,
+		1, // SW_SHOWNORMAL
+	)
+	if r <= 32 {
+		if callErr != nil && callErr != syscall.Errno(0) {
+			return callErr
+		}
+		return fmt.Errorf("ShellExecuteW(runas) returned code %d", r)
 	}
-	dstExe := filepath.Join(installDir, "chronotrident.exe")
-	if !strings.EqualFold(selfPath, dstExe) {
+	return nil
+}
+
+// OpenURL launches a URL or file with the default Windows handler.
+func OpenURL(target string) {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	urlPtr, _ := syscall.UTF16PtrFromString(target)
+	procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(urlPtr)), 0, 0, 1)
+}
+
+// LaunchInternetExplorer starts Internet Explorer directly via ShellExecuteW.
+func LaunchInternetExplorer() error {
+	iePath := `C:\Program Files\Internet Explorer\iexplore.exe`
+	if _, err := os.Stat(iePath); err != nil {
+		iePath = `C:\Program Files (x86)\Internet Explorer\iexplore.exe`
+	}
+	verb, _ := syscall.UTF16PtrFromString("open")
+	exePtr, _ := syscall.UTF16PtrFromString(iePath)
+	r, _, err := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(exePtr)), 0, 0, 1)
+	if r <= 32 {
+		return fmt.Errorf("failed to start %s (code=%d, err=%v)", iePath, r, err)
+	}
+	return nil
+}
+
+// LaunchInternetOptions opens the classic Internet Properties (inetcpl.cpl) dialog.
+func LaunchInternetOptions() error {
+	verb, _ := syscall.UTF16PtrFromString("open")
+	exePtr, _ := syscall.UTF16PtrFromString("rundll32.exe")
+	argPtr, _ := syscall.UTF16PtrFromString("shell32.dll,Control_RunDLL inetcpl.cpl,,0")
+	r, _, err := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(exePtr)), uintptr(unsafe.Pointer(argPtr)), 0, 1)
+	if r <= 32 {
+		return fmt.Errorf("failed to open inetcpl.cpl (code=%d, err=%v)", r, err)
+	}
+	return nil
+}
+
+func publicDesktopShortcutPath() string {
+	pubDesktop := os.Getenv("PUBLIC")
+	if pubDesktop == "" {
+		pubDesktop = `C:\Users\Public`
+	}
+	return filepath.Join(pubDesktop, "Desktop", "Internet Explorer.lnk")
+}
+
+// QuerySystemStatus probes OS version, elevation, IFEO hooks, Edge BHO, and IE options.
+func QuerySystemStatus() SystemStatus {
+	st := SystemStatus{
+		IsAdmin: IsElevated(),
+	}
+
+	switch runtime.GOARCH {
+	case "arm64":
+		st.Arch = "ARM64 (Windows on ARM)"
+	case "amd64":
+		st.Arch = "AMD64 (x86_64)"
+	default:
+		st.Arch = strings.ToUpper(runtime.GOARCH)
+	}
+
+	// Accurate Windows version via RtlGetVersion + registry DisplayVersion / UBR
+	var vi rtlOSVersionInfoExW
+	vi.dwOSVersionInfoSize = uint32(unsafe.Sizeof(vi))
+	procRtlGetVersion.Call(uintptr(unsafe.Pointer(&vi)))
+
+	osLabel := fmt.Sprintf("Windows %d.%d", vi.dwMajorVersion, vi.dwMinorVersion)
+	if vi.dwMajorVersion == 10 {
+		if vi.dwBuildNumber >= 22000 {
+			osLabel = "Windows 11"
+		} else {
+			osLabel = "Windows 10"
+		}
+	}
+	displayVer := ""
+	ubrStr := ""
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetStringValue("DisplayVersion"); err == nil && v != "" {
+			displayVer = v
+		}
+		if u, _, err := k.GetIntegerValue("UBR"); err == nil {
+			ubrStr = fmt.Sprintf(".%d", u)
+		}
+		k.Close()
+	}
+	if displayVer != "" {
+		st.OSName = fmt.Sprintf("%s %s (Build %d%s)", osLabel, displayVer, vi.dwBuildNumber, ubrStr)
+	} else {
+		st.OSName = fmt.Sprintf("%s (Build %d%s)", osLabel, vi.dwBuildNumber, ubrStr)
+	}
+
+	if _, err := os.Stat(installedExe); err == nil {
+		st.InstalledBinaryExists = true
+	}
+
+	// IFEO iexplore.exe
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\iexplore.exe`, registry.QUERY_VALUE); err == nil {
+		if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
+			st.IEHookInstalled = true
+			st.IEHookDebugger = dbg
+		}
+		k.Close()
+	}
+
+	// IFEO Control Panel (rundll32.exe & control.exe)
+	cplCount := 0
+	for _, t := range []string{"rundll32.exe", "control.exe"} {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\`+t, registry.QUERY_VALUE); err == nil {
+			if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
+				cplCount++
+			}
+			k.Close()
+		}
+	}
+	st.CPLHookInstalled = cplCount == 2
+
+	// Edge BHO check
+	for _, bhoKey := range []string{
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
+		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
+	} {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, bhoKey, registry.QUERY_VALUE); err == nil {
+			st.EdgeBHOPresent = true
+			k.Close()
+			break
+		}
+	}
+
+	// Edge Policy lockdown check
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Edge`, registry.QUERY_VALUE); err == nil {
+		mode, _, err1 := k.GetIntegerValue("RedirectSitesFromInternetExplorerRedirectMode")
+		prevent, _, err2 := k.GetIntegerValue("RedirectSitesFromInternetExplorerPreventBHOInstall")
+		if err1 == nil && err2 == nil && mode == 0 && prevent == 1 {
+			st.EdgePolicyLocked = true
+		}
+		k.Close()
+	}
+
+	// Win10 FCK check
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetIntegerValue("*"); err == nil && v == 1 {
+			st.FCKEnabled = true
+		}
+		k.Close()
+	}
+
+	// PROTECTEDMODE64 Advanced Option check
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Internet Explorer\AdvancedOptions\CRYPTO\PROTECTEDMODE64`, registry.QUERY_VALUE); err == nil {
+		st.Adv64OptionPresent = true
+		k.Close()
+	}
+
+	// Isolation64Bit check (Policy or HKCU)
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Internet Explorer\Main`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetIntegerValue("Isolation64Bit"); err == nil && v == 1 {
+			st.Isolation64Enabled = true
+		}
+		k.Close()
+	}
+	if !st.Isolation64Enabled {
+		if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Internet Explorer\Main`, registry.QUERY_VALUE); err == nil {
+			if v, _, err := k.GetIntegerValue("Isolation64Bit"); err == nil && v == 1 {
+				st.Isolation64Enabled = true
+			}
+			k.Close()
+		}
+	}
+
+	if _, err := os.Stat(publicDesktopShortcutPath()); err == nil {
+		st.DesktopShortcutExists = true
+	}
+
+	return st
+}
+
+// InstallIFEO preserves CLI compatibility with default recommended options.
+func InstallIFEO(alsoHookControlPanel bool) error {
+	return InstallWithOptions(InstallOptions{
+		HookControlPanel:   alsoHookControlPanel,
+		RestoreAdv64Option: true,
+		EnableIsolation64:  false,
+		CreateDesktopIcon:  true,
+		Logger:             func(s string) { fmt.Println(s) },
+	})
+}
+
+// InstallWithOptions installs ChronoTrident with fine-grained control and structured logging.
+func InstallWithOptions(opts InstallOptions) error {
+	logf := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if opts.Logger != nil {
+			opts.Logger(msg)
+		}
+	}
+
+	selfPath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(installDirPath, 0755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", installDirPath, err)
+	}
+	// Clean any stale backup from previous live upgrade
+	_ = os.Remove(installedExe + ".old")
+
+	if !strings.EqualFold(selfPath, installedExe) {
 		raw, err := os.ReadFile(selfPath)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(dstExe, raw, 0755); err != nil {
-			return fmt.Errorf("copy to %s: %w", dstExe, err)
+		if err := os.WriteFile(installedExe, raw, 0755); err != nil {
+			// If chronotrident.exe is currently in use (an active IE session),
+			// Windows allows renaming a running executable before placing the new binary.
+			backupPath := installedExe + ".old"
+			_ = os.Remove(backupPath)
+			if renErr := os.Rename(installedExe, backupPath); renErr != nil {
+				return fmt.Errorf("copy to %s: %w", installedExe, err)
+			}
+			if writeErr := os.WriteFile(installedExe, raw, 0755); writeErr != nil {
+				_ = os.Rename(backupPath, installedExe)
+				return fmt.Errorf("write %s after rename: %w", installedExe, writeErr)
+			}
+			logf("[*] Upgraded active binary cleanly via atomic rename -> %s", installedExe)
+		} else {
+			logf("[+] Deployed binary -> %s", installedExe)
 		}
+	} else {
+		logf("[*] Running directly from %s", installedExe)
 	}
 
-	debuggerVal := fmt.Sprintf(`"%s" --ifeo`, dstExe)
+	debuggerVal := fmt.Sprintf(`"%s" --ifeo`, installedExe)
 
-	// 1. Register IFEO for iexplore.exe (survives all Windows Cumulative Updates!)
+	// 1. Register IFEO for iexplore.exe (and optionally rundll32.exe & control.exe)
 	targets := []string{"iexplore.exe"}
-	if alsoHookControlPanel {
+	if opts.HookControlPanel {
 		targets = append(targets, "rundll32.exe", "control.exe")
 	}
 
@@ -412,7 +663,21 @@ func InstallIFEO(alsoHookControlPanel bool) error {
 			return err
 		}
 		k.Close()
-		fmt.Printf("[+] Registered IFEO Debugger for %-14s -> %s\n", t, debuggerVal)
+		logf("[+] Registered IFEO Debugger for %-14s -> %s", t, debuggerVal)
+	}
+
+	// If user unchecked Control Panel hook during re-install, remove old CPL IFEO hooks cleanly.
+	if !opts.HookControlPanel {
+		for _, t := range []string{"rundll32.exe", "control.exe"} {
+			keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
+			if k, err := registry.OpenKey(registry.LOCAL_MACHINE, keyPath, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
+				if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
+					_ = k.DeleteValue("Debugger")
+					logf("[-] Cleared optional Control Panel IFEO hook on %s", t)
+				}
+				k.Close()
+			}
+		}
 	}
 
 	// 2. Set FEATURE_BYPASS_SBE_FDD5E421 for Win10 SAC native bypass (64-bit & 32-bit WOW64)
@@ -429,10 +694,9 @@ func InstallIFEO(alsoHookControlPanel bool) error {
 			k.Close()
 		}
 	}
-	fmt.Println("[+] Enabled HKLM FEATURE_BYPASS_SBE_FDD5E421 wildcard (* = 1)")
+	logf("[+] Enabled HKLM FEATURE_BYPASS_SBE_FDD5E421 wildcard (* = 1)")
 
-	// 3. Ensure IconsVisible = 1 and ShowIconsCommand is present in both 64-bit and WOW6432Node
-	// so IsIEVisible() (0x1015e1d9 / 0x1015e320) returns TRUE in both Frame/Tab and inetcpl.cpl!
+	// 3. Ensure IconsVisible = 1 and ShowIconsCommand in both 64-bit and WOW6432Node
 	for _, infoKey := range []string{
 		`SOFTWARE\Clients\StartMenuInternet\IEXPLORE.EXE\InstallInfo`,
 		`SOFTWARE\WOW6432Node\Clients\StartMenuInternet\IEXPLORE.EXE\InstallInfo`,
@@ -444,23 +708,21 @@ func InstallIFEO(alsoHookControlPanel bool) error {
 		}
 	}
 
-	// 4. Clear DisableInternetExplorerLaunchViaCOM in case Win11 24H2 policy was set,
-	// and disable Edge's ie_to_edge_bho ({1FD49718-1D00-4B19-AF5F-070AF6D5D54C}) so Tab processes stay alive!
+	// 4. Clear Win11 IE disable policies & neutralize Edge BHO redirector
 	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Internet Explorer\Main`, registry.SET_VALUE); err == nil {
 		_ = k.DeleteValue("DisableInternetExplorerApp")
 		_ = k.DeleteValue("DisableInternetExplorerLaunchViaCOM")
 		_ = k.SetDWordValue("DisableFirstRunCustomize", 1)
 		k.Close()
 	}
-	// Disable Edge site redirection & prevent Edge BHO reinstall
 	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Edge`, registry.SET_VALUE); err == nil {
 		_ = k.SetDWordValue("RedirectSitesFromInternetExplorerRedirectMode", 0)
 		_ = k.SetDWordValue("RedirectSitesFromInternetExplorerPreventBHOInstall", 1)
 		k.Close()
 	}
 	for _, bhoKey := range []string{
-		`SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`,
-		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`,
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
+		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
 	} {
 		_ = registry.DeleteKey(registry.LOCAL_MACHINE, bhoKey)
 	}
@@ -474,45 +736,162 @@ func InstallIFEO(alsoHookControlPanel bool) error {
 			k.Close()
 		}
 	}
+	logf("[+] Neutralized Edge redirect BHO & applied anti-redirection policies")
 
-	// 5. Expose "Enable 64-bit processes for Enhanced Protected Mode*" (inetcpl.cpl,-4755) in Advanced Options
-	adv64Path := `SOFTWARE\Microsoft\Internet Explorer\AdvancedOptions\CRYPTO\PROTECTEDMODE64`
-	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, adv64Path, registry.SET_VALUE); err == nil {
-		_ = k.SetStringValue("Text", "Enable 64-bit processes for Enhanced Protected Mode*")
-		_ = k.SetStringValue("PlugUIText", "@C:\\Windows\\System32\\inetcpl.cpl,-4755")
-		_ = k.SetStringValue("RegPath", "SOFTWARE\\Microsoft\\Internet Explorer\\Main")
-		_ = k.SetStringValue("RegPoliciesPath", "SOFTWARE\\Policies\\Microsoft\\Internet Explorer\\Main")
-		_ = k.SetStringValue("ValueName", "Isolation64Bit")
-		_ = k.SetStringValue("Type", "checkbox")
-		_ = k.SetDWordValue("CheckedValue", 1)
-		_ = k.SetDWordValue("UncheckedValue", 0)
-		_ = k.SetDWordValue("DefaultValue", 0)
-		_ = k.SetDWordValue("HKeyRoot", 0x80000001) // HKEY_CURRENT_USER
-		_ = k.SetDWordValue("IEOnly", 1)
+	// 5. Expose "Enable 64-bit processes for Enhanced Protected Mode*" (inetcpl.cpl,-4755)
+	if opts.RestoreAdv64Option {
+		adv64Path := `SOFTWARE\Microsoft\Internet Explorer\AdvancedOptions\CRYPTO\PROTECTEDMODE64`
+		if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, adv64Path, registry.SET_VALUE); err == nil {
+			_ = k.SetStringValue("Text", "Enable 64-bit processes for Enhanced Protected Mode*")
+			_ = k.SetStringValue("PlugUIText", "@C:\\Windows\\System32\\inetcpl.cpl,-4755")
+			_ = k.SetStringValue("RegPath", "SOFTWARE\\Microsoft\\Internet Explorer\\Main")
+			_ = k.SetStringValue("RegPoliciesPath", "SOFTWARE\\Policies\\Microsoft\\Internet Explorer\\Main")
+			_ = k.SetStringValue("ValueName", "Isolation64Bit")
+			_ = k.SetStringValue("Type", "checkbox")
+			_ = k.SetDWordValue("CheckedValue", 1)
+			_ = k.SetDWordValue("UncheckedValue", 0)
+			_ = k.SetDWordValue("DefaultValue", 0)
+			_ = k.SetDWordValue("HKeyRoot", 0x80000001) // HKEY_CURRENT_USER
+			_ = k.SetDWordValue("IEOnly", 1)
+			k.Close()
+			logf("[+] Restored PROTECTEDMODE64 checkbox in Internet Options (inetcpl.cpl,-4755)")
+		}
+	}
+
+	// 6. Optional 64-bit EPM Tab Process toggle
+	if k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Microsoft\Internet Explorer\Main`, registry.SET_VALUE); err == nil {
+		if opts.EnableIsolation64 {
+			_ = k.SetDWordValue("Isolation64Bit", 1)
+			logf("[+] Enabled 64-bit tab processes for Enhanced Protected Mode (Isolation64Bit = 1)")
+		} else {
+			_ = k.SetDWordValue("Isolation64Bit", 0)
+		}
 		k.Close()
 	}
 
-	// 6. Create Desktop shortcut on Public Desktop so it appears on all users' desktops
-	pubDesktop := os.Getenv("PUBLIC")
-	if pubDesktop == "" {
-		pubDesktop = `C:\Users\Public`
+	// 7. Create Desktop shortcut on Public Desktop silently (CREATE_NO_WINDOW)
+	if opts.CreateDesktopIcon {
+		lnkPath := publicDesktopShortcutPath()
+		psCmd := fmt.Sprintf(`$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='C:\Program Files\Internet Explorer\iexplore.exe'; $s.IconLocation='C:\Program Files\Internet Explorer\iexplore.exe,0'; $s.Description='Internet Explorer'; $s.Save()`, lnkPath)
+		cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd)
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: CREATE_NO_WINDOW}
+		if err := cmd.Run(); err == nil {
+			logf("[+] Created Public Desktop shortcut -> %s", lnkPath)
+		}
 	}
-	lnkPath := filepath.Join(pubDesktop, "Desktop", "Internet Explorer.lnk")
-	psCmd := fmt.Sprintf(`$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='C:\Program Files\Internet Explorer\iexplore.exe'; $s.IconLocation='C:\Program Files\Internet Explorer\iexplore.exe,0'; $s.Description='Internet Explorer'; $s.Save()`, lnkPath)
-	_ = exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd).Run()
 
 	return nil
 }
 
-// UninstallIFEO removes the IFEO Debugger registry entries.
+// UninstallIFEO preserves CLI compatibility.
 func UninstallIFEO() error {
-	for _, t := range []string{"iexplore.exe", "rundll32.exe", "control.exe"} {
-		keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
-		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, keyPath, registry.SET_VALUE); err == nil {
-			_ = k.DeleteValue("Debugger")
-			k.Close()
-			fmt.Printf("[-] Removed IFEO Debugger from %s\n", t)
+	return UninstallWithOptions(UninstallOptions{
+		RemoveDesktopIcon: true,
+		RemoveInstalled:   true,
+		Logger:            func(s string) { fmt.Println(s) },
+	})
+}
+
+// UninstallWithOptions cleanly removes ChronoTrident IFEO hooks and optional artifacts.
+func UninstallWithOptions(opts UninstallOptions) error {
+	logf := func(format string, args ...any) {
+		msg := fmt.Sprintf(format, args...)
+		if opts.Logger != nil {
+			opts.Logger(msg)
 		}
 	}
+
+	for _, t := range []string{"iexplore.exe", "rundll32.exe", "control.exe"} {
+		keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, keyPath, registry.QUERY_VALUE|registry.SET_VALUE)
+		if err != nil {
+			continue
+		}
+		if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
+			if delErr := k.DeleteValue("Debugger"); delErr != nil {
+				k.Close()
+				return fmt.Errorf("delete Debugger on %s: %w", t, delErr)
+			}
+			logf("[-] Removed IFEO Debugger from %s", t)
+		}
+		k.Close()
+	}
+
+	if opts.RemoveDesktopIcon {
+		lnk := publicDesktopShortcutPath()
+		if err := os.Remove(lnk); err == nil {
+			logf("[-] Removed Desktop shortcut %s", lnk)
+		}
+	}
+
+	if opts.RemoveInstalled {
+		selfPath, _ := os.Executable()
+		_ = os.Remove(installedExe + ".old")
+		if !strings.EqualFold(selfPath, installedExe) {
+			if err := os.Remove(installedExe); err == nil {
+				logf("[-] Removed installed binary %s", installedExe)
+			}
+		}
+	}
+
 	return nil
+}
+
+// RunSystemDiagnostics concurrently scans all present system IE PE binaries for ChronoTrident signatures.
+func RunSystemDiagnostics(logFn func(string)) (int, int) {
+	winDir := os.Getenv("WINDIR")
+	if winDir == "" {
+		winDir = `C:\Windows`
+	}
+	candidates := []string{
+		filepath.Join(winDir, `System32\ieframe.dll`),
+		filepath.Join(winDir, `SysWOW64\ieframe.dll`),
+		filepath.Join(winDir, `System32\inetcpl.cpl`),
+		filepath.Join(winDir, `SysWOW64\inetcpl.cpl`),
+	}
+	if runtime.GOARCH == "arm64" {
+		candidates = append(candidates, `C:\Program Files (x86)\Internet Explorer\iexplore.exe`)
+	}
+
+	type scanOutcome struct {
+		path    string
+		exists  bool
+		targets []PatchTarget
+		err     error
+	}
+
+	results := make([]scanOutcome, len(candidates))
+	var wg sync.WaitGroup
+	for i, p := range candidates {
+		wg.Add(1)
+		go func(idx int, path string) {
+			defer wg.Done()
+			if _, err := os.Stat(path); err != nil {
+				results[idx] = scanOutcome{path: path, exists: false}
+				return
+			}
+			targets, err := LocateTargets(path)
+			results[idx] = scanOutcome{path: path, exists: true, targets: targets, err: err}
+		}(i, p)
+	}
+	wg.Wait()
+
+	scannedFiles := 0
+	totalTargets := 0
+	for _, r := range results {
+		if !r.exists {
+			continue
+		}
+		scannedFiles++
+		if r.err != nil {
+			logFn(fmt.Sprintf("[!] %s -> %v", r.path, r.err))
+			continue
+		}
+		logFn(fmt.Sprintf("[*] %s (%d targets)", r.path, len(r.targets)))
+		for _, t := range r.targets {
+			totalTargets++
+			logFn(fmt.Sprintf("    + %-38s [%s] RVA=0x%06X", t.Name, t.Arch, t.RVA))
+		}
+	}
+	return scannedFiles, totalTargets
 }
