@@ -16,6 +16,10 @@
   <a href="README.md">English</a> | <b>简体中文</b>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/gui_zh.png" width="560" alt="ChronoTrident 纯 Go 原生 Win32 GUI 安装与控制中心">
+</p>
+
 ---
 
 ## 🌌 项目宣言与设计理念 (Manifesto)
@@ -115,6 +119,10 @@ ChronoTrident 采用纯 Go 编译为单一绿色无依赖、零 CGO 的原生可
 - **无感 UAC 自动提权**：普通用户双击即可立即查看状态和执行特征码自检；点击「一键安装」或「卸载还原」时自动拉起 UAC 提权并续跑安装流程。
 - **并发特征码自检**：多线程并发扫描本机 `ieframe.dll`、`inetcpl.cpl` 与 WoA `iexplore.exe`，实时校验所有运行时补丁锚点 RVA。
 - **高级选项原地复原**：默认恢复 Internet 选项中被微软隐藏的「针对增强保护模式启用 64 位进程」复选框（`inetcpl.cpl,-4755`），并提供一键启动 IE 与打开 Internet 选项入口。
+
+| 简体中文界面 | English UI |
+| :---: | :---: |
+| <img src="docs/screenshots/gui_zh.png" width="420" alt="ChronoTrident GUI 简体中文界面"> | <img src="docs/screenshots/gui_en.png" width="420" alt="ChronoTrident GUI English"> |
 
 ### 🚀 命令行一键极速部署（需管理员权限）
 

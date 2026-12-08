@@ -16,6 +16,10 @@
   <b>English</b> | <a href="README_zh.md">简体中文</a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/gui_en.png" width="560" alt="ChronoTrident Pure-Go Native Win32 GUI Installer (English)">
+</p>
+
 ---
 
 ## 🌌 Manifesto & Overview
@@ -111,6 +115,10 @@ Simply **double-click the executable** to launch the built-in Win32 Fluent GUI I
 - **Automatic UAC Elevation**: Standard users can inspect status and run PE signature self-checks immediately; clicking **Install** or **Uninstall** seamlessly elevates via UAC and executes automatically.
 - **Concurrent PE Signature Self-Check**: One-click multi-goroutine scan verifying live RVAs across `ieframe.dll`, `inetcpl.cpl`, and WoA `iexplore.exe`.
 - **64-bit EPM Control**: Automatically restores the hidden `"Enable 64-bit processes for Enhanced Protected Mode*"` checkbox (`inetcpl.cpl,-4755`) in Internet Options and lets you toggle `Isolation64Bit` safely.
+
+| English UI | 简体中文界面 |
+| :---: | :---: |
+| <img src="docs/screenshots/gui_en.png" width="420" alt="ChronoTrident GUI English"> | <img src="docs/screenshots/gui_zh.png" width="420" alt="ChronoTrident GUI Chinese"> |
 
 ### 🚀 CLI One-Click Install (Admin Privileges Required)
 
