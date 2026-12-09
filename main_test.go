@@ -85,3 +85,25 @@ func TestSystemStatusProtectionActive(t *testing.T) {
 		t.Fatal("expected true when IFEO active with binary present")
 	}
 }
+
+func TestPatchShellcodeBranchTargets(t *testing.T) {
+	// x64: 0x00 test r8,r8 (3B); 0x03 jz rel8 (2B); 0x05 and dword [r8],0 (4B); 0x09 mov eax,1 (5B); 0x0E ret (1B)
+	if len(PatchX64CheckBrowseInProc) != 15 {
+		t.Fatalf("unexpected PatchX64CheckBrowseInProc length: %d", len(PatchX64CheckBrowseInProc))
+	}
+	x64Target := 5 + int(int8(PatchX64CheckBrowseInProc[4]))
+	if x64Target != 9 || PatchX64CheckBrowseInProc[x64Target] != 0xB8 {
+		t.Fatalf("PatchX64CheckBrowseInProc jz target invalid: lands at +0x%X (byte 0x%02X), want +0x09 (0xB8)", x64Target, PatchX64CheckBrowseInProc[x64Target])
+	}
+
+	// x86: 0x00 mov eax,[esp+4] (4B); 0x04 test eax,eax (2B); 0x06 jz rel8 (2B); 0x08 and dword [eax],0 (3B); 0x0B xor eax,eax (2B)
+	x86Target := 8 + int(int8(PatchX86CheckBrowseInProc[7]))
+	if x86Target != 0x0B || PatchX86CheckBrowseInProc[x86Target] != 0x33 {
+		t.Fatalf("PatchX86CheckBrowseInProc jz target invalid: lands at +0x%X (byte 0x%02X), want +0x0B (0x33)", x86Target, PatchX86CheckBrowseInProc[x86Target])
+	}
+
+	// ARM64: 0x00 cbz x2, #8 (0xB4000042 -> imm19=2 -> +8 bytes -> 0x08 mov w0,#1)
+	if PatchARM64CheckBrowseInProc[0] != 0x42 || PatchARM64CheckBrowseInProc[3] != 0xB4 || PatchARM64CheckBrowseInProc[8] != 0x20 {
+		t.Fatalf("PatchARM64CheckBrowseInProc cbz target mismatch: %X", PatchARM64CheckBrowseInProc)
+	}
+}

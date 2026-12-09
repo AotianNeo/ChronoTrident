@@ -503,12 +503,13 @@ func detectNativeWin10FCKSupport(osBuild uint32) bool {
 				nativeFCKSupported = true
 				return
 			}
-			// Pre-deprecation Win10 builds (e.g. LTSC 2019 / early 19041) have neither
-			// SBEUtil::InitOnceIsSBEEnabled nor FCK; no IFEO debugger is required there either.
+			// Pre-deprecation / LTSC Win10 builds (e.g. LTSC 2019 / LTSC 2021 19041.5438)
+			// do not contain SBEUtil::InitOnceIsSBEEnabled (they only have legacy GPO checks),
+			// so no IFEO debugger is required there either.
 			if targets, err := LocateTargets(ieframePath); err == nil {
 				hasSBE := false
 				for _, t := range targets {
-					if strings.Contains(t.Name, "InitOnceIsSBEEnabled") || strings.Contains(t.Name, "InitOnceIsStandaloneIEDisabled") {
+					if strings.Contains(t.Name, "InitOnceIsSBEEnabled") {
 						hasSBE = true
 						break
 					}
