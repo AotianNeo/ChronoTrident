@@ -119,10 +119,23 @@ var (
 )
 
 const (
-	installDirPath = `C:\ProgramData\ChronoTrident`
-	installedExe   = `C:\ProgramData\ChronoTrident\chronotrident.exe`
-	edgeBHOCLSID   = `{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`
+	installDirPath      = `C:\ProgramData\ChronoTrident`
+	installedExe        = `C:\ProgramData\ChronoTrident\chronotrident.exe`
+	edgeBHOCLSID        = `{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`
+	edgeFCKExceptionKey = `SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_D14030E5D684`
 )
+
+// edgeFCKExceptionKeys are the 4 undocumented 64-bit HKLM FeatureControl keys checked by
+// both Edge's Installer\setup.exe (Microsoft.Setup.Install.IEFCKExceptionSet) and
+// ie_to_edge_bho.dll / ie_to_edge_stub.exe. At least one key must exist in 64-bit HKLM
+// for RedirectSitesFromInternetExplorerPreventBHOInstall=1 and RedirectMode=0 to take
+// effect on Win10 20H2~22H2 and Windows 11.
+var edgeFCKExceptionKeys = []string{
+	`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_D14030E5D684`,
+	`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_C024E5C43112`,
+	`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_08A97D41B2F8`,
+	`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_73CACB760290`,
+}
 
 func attachParentConsole() {
 	r, _, _ := procAttachConsole.Call(uintptr(0xFFFFFFFF))
@@ -601,11 +614,21 @@ func QuerySystemStatus() SystemStatus {
 		}
 	}
 
-	// Edge Policy lockdown check
+	// Edge Policy lockdown check: both Edge Group Policy values AND one of the 4 Edge FCK
+	// exception keys in 64-bit HKLM must be present so setup.exe and ie_to_edge_bho.dll
+	// actually enforce PreventBHOInstall=1 and RedirectMode=0 on Win10 20H2~22H2 & Win11.
+	edgeFCKUnlocked := false
+	for _, ek := range edgeFCKExceptionKeys {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, ek, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+			edgeFCKUnlocked = true
+			k.Close()
+			break
+		}
+	}
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Edge`, registry.QUERY_VALUE); err == nil {
 		mode, _, err1 := k.GetIntegerValue("RedirectSitesFromInternetExplorerRedirectMode")
 		prevent, _, err2 := k.GetIntegerValue("RedirectSitesFromInternetExplorerPreventBHOInstall")
-		if err1 == nil && err2 == nil && mode == 0 && prevent == 1 {
+		if err1 == nil && err2 == nil && mode == 0 && prevent == 1 && edgeFCKUnlocked {
 			st.EdgePolicyLocked = true
 		}
 		k.Close()
@@ -830,6 +853,13 @@ func InstallWithOptions(opts InstallOptions) error {
 		_ = k.SetDWordValue("RedirectSitesFromInternetExplorerPreventBHOInstall", 1)
 		k.Close()
 	}
+	// Unlock Edge setup.exe & ie_to_edge_bho.dll policy gate (64-bit HKLM key presence check).
+	// Without one of these 4 keys, Edge setup.exe silently ignores PreventBHOInstall=1 on updates
+	// and ie_to_edge_bho.dll ignores RedirectMode=0 on Win10 20H2~22H2 & Win11.
+	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, edgeFCKExceptionKey, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
+		k.Close()
+		logf("[+] Unlocked Edge BHO & Installer policy gate (%s)", edgeFCKExceptionKey)
+	}
 	for _, bhoKey := range []string{
 		`SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
 		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects\` + edgeBHOCLSID,
@@ -927,10 +957,11 @@ func UninstallWithOptions(opts UninstallOptions) error {
 		k.Close()
 	}
 
-	// Remove Win10 FEATURE_BYPASS_SBE_FDD5E421 keys (both 64-bit and WOW6432Node)
+	// Remove Win10 FEATURE_BYPASS_SBE_FDD5E421 keys & Edge FCK exception key
 	for _, fp := range []string{
 		`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
 		`SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
+		edgeFCKExceptionKey,
 	} {
 		if err := registry.DeleteKey(registry.LOCAL_MACHINE, fp); err == nil {
 			logf("[-] Removed %s", fp)

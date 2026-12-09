@@ -90,11 +90,12 @@
   - `g_fIsSBEEnabled = 0` (精简浏览器模式置假)
   - `g_IconsVisible = 1` 与 `g_ShowIconsCommand = 1` (桌面图标呈现)
 
-### 5. 三阶收敛式 Edge BHO 深度中和
+### 5. 四阶收敛式 Edge BHO 与安装器门控深度中和
 - 精确清理并拦截 Edge 重定向浏览器辅助对象 (`ie_to_edge_bho.dll`，CLSID `{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`)。
+- **解锁 Edge 未公开的 4 键策略门控**（写入 64 位 `HKLM\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_D14030E5D684`）——若缺少该键，Edge `setup.exe` 更新时会无视 `PreventBHOInstall = 1` 强行重装 BHO，且 `ie_to_edge_bho.dll` 在 Win10 20H2~22H2 及 Win11 上会无视 `RedirectMode = 0`。
 - 全局固化 Edge 企业策略阻断重定向：
   - `RedirectSitesFromInternetExplorerRedirectMode = 0` (永不重定向)
-  - `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` (彻底阻断静默装载)
+  - `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` (跨 Edge 自动更新彻底阻断重装)
 - 静默旁路首次运行配置向导与侵入式遥测弹窗 (`DisableFirstRunCustomize = 1`、`NoBrowserBars = 1`)。
 
 ### 6. 控制面板“主页输入框”完整显化复原
@@ -225,6 +226,19 @@ ChronoTrident 将跳转条件字 `0F 84` (`je`) 动态篡改为 `90 E9` (`nop; j
 1. **语义级操作码匹配**：仅锚定指令骨架（如 `48 8D 0D` 即 `lea rcx, [rip+offset]`）及操作数语义，完全脱离绝对虚拟地址。
 2. **锚点溯源反向遍历**：先定位高熵不变常量（如特征 GUID、关键字符串标签），再向上回溯函数序言（Prologue），以确定关键调度表地址。
 3. **PE 节区逻辑自校验**：扫描器解构 PE Header 中的节区表（Section Table），对所有计算出的相对虚拟偏移进行 `.text` 与 `.data` 边界合法性数学校验，杜绝非法解引用。
+</details>
+
+<details>
+<summary><b>4. 揭秘 Win10 纯注册表终极闭环：为什么单独配置 <code>PreventBHOInstall=1</code> 依然会被 Edge 更新重装？</b></summary>
+
+逆向分析 Win10 系统原生二进制（`ieframe.dll` / `inetcpl.cpl` / `iertutil.dll`）与 Microsoft Edge 二进制（`ie_to_edge_bho.dll` / `Installer\setup.exe`）后，发现微软实际埋设了**两套完全独立的 `FEATURE_BYPASS_SBE_*` 门控键**：
+
+1. **Win10 系统原生旁路键（`FEATURE_BYPASS_SBE_FDD5E421`）**：
+   - 仅由 Win10 的 `ieframe.dll`（`InitOnceIsSBEEnabled`、`InitOnceIsStandaloneIEDisabled`）与 `inetcpl.cpl`（`HideIEOnlySettings`）校验，在 Win11（`22621+` / `26100+` / `28000+`）中已被微软源码级删除。
+2. **Edge 安装器与 BHO 策略解锁键（`FEATURE_BYPASS_SBE_D14030E5D684` / `C024E5C43112` / `08A97D41B2F8` / `73CACB760290`）**：
+   - Edge 安装器 `setup.exe`（遥测事件 `Microsoft.Setup.Install.IEFCKExceptionSet`）与 `ie_to_edge_bho.dll` 均检查 64 位 `HKLM\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\` 下是否存在这 4 个空键之一。
+   - 在 Win10 20H2~22H2 桌面版及全部 Win11 上，**若缺少这 4 个键之一**：`setup.exe` 会短路跳过 `PreventBHOInstall = 1` 并在每次 Edge 更新时修复重装 BHO；`ie_to_edge_bho.dll` 也会无视 `RedirectMode = 0`。
+   - 只要配齐 `FEATURE_BYPASS_SBE_D14030E5D684` + `RedirectMode = 0` + `PreventBHOInstall = 1`，不仅 Edge 更新永不偷装 BHO，即便保留 BHO 启用也会 100% 静默哑火且无 Edge 推销弹窗。
 </details>
 
 ---

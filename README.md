@@ -86,11 +86,12 @@ By leveraging kernel-level **Image File Execution Options (IFEO)** and native lo
   - `g_fIsSBEEnabled = 0` (Small Browser Experience Disabled)
   - `g_IconsVisible = 1` & `g_ShowIconsCommand = 1`
 
-### 5. Triple-Tier Edge BHO Neutralization
+### 5. Quad-Tier Edge BHO & Installer Policy Gate Neutralization
 - Disarms the Edge redirector Browser Helper Object (`ie_to_edge_bho.dll`, CLSID `{1FD49718-1D00-4B19-AF5F-070AF6D5D54C}`).
+- Unlocks Microsoft Edge's undocumented **4-key FCK policy gate** (`HKLM\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_D14030E5D684`), without which Edge's `Installer\setup.exe` silently ignores `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` on updates and `ie_to_edge_bho.dll` ignores `RedirectSitesFromInternetExplorerRedirectMode = 0` on Win10 20H2~22H2 and Windows 11.
 - Enforces enterprise Group Policy lockdowns:
   - `RedirectSitesFromInternetExplorerRedirectMode = 0` (Never redirect)
-  - `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` (Suppress re-installation)
+  - `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` (Suppress re-installation across Edge updates)
 - Silences initial setup and telemetry dialogs (`DisableFirstRunCustomize = 1`, `NoBrowserBars = 1`).
 
 ### 6. Control Panel Homepage UI Revivification
@@ -221,6 +222,22 @@ Rather than using fragile fixed offsets, ChronoTrident uses **Domain Invariant S
 1. **Instruction Semantics over Hardcoded Addresses**: Memory patterns match the opcode layout (`48 8D 0D` - `lea rcx, [rip+offset]`) and immediate constants rather than absolute pointers.
 2. **Anchor & Back-Walk Engine**: We locate unambiguous strings and GUID literals (e.g. `CLSID_InternetExplorer`, `"Standalone"`), then walk back through the function prologue to resolve the target dispatch table.
 3. **PE Section Boundary Verification**: All computed pointers are mathematically verified against `.text` and `.data` Virtual Address ranges extracted dynamically from the PE Header.
+</details>
+
+<details>
+<summary><b>4. Why Edge BHO Keeps Returning (and the Win10 Pure-Registry Dual-FCK Discovery)</b></summary>
+
+Reverse engineering both Windows 10 (`ieframe.dll` / `inetcpl.cpl` / `iertutil.dll`) and Microsoft Edge (`ie_to_edge_bho.dll` / `Installer\setup.exe`) reveals **two separate hidden `FEATURE_BYPASS_SBE_*` mechanisms**:
+
+1. **Windows 10 OS-Level Bypass (`FEATURE_BYPASS_SBE_FDD5E421`)**:
+   - Checked by Windows 10 `ieframe.dll` (`SBEUtil::InitOnceIsSBEEnabled` and `LaunchEdgeUtil::InitOnceIsStandaloneIEDisabled`) and `inetcpl.cpl` (`HideIEOnlySettings`).
+   - Completely stripped from Windows 11 (`22621+` / `26100+` / `28000+`).
+2. **Edge Installer & BHO Policy Gate (`FEATURE_BYPASS_SBE_D14030E5D684` / `C024E5C43112` / `08A97D41B2F8` / `73CACB760290`)**:
+   - Both `Installer\setup.exe` (`Microsoft.Setup.Install.IEFCKExceptionSet`) and `ie_to_edge_bho.dll` check whether **at least one** of these 4 empty keys exists in 64-bit `HKLM\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\`.
+   - On Windows 10 20H2~22H2 (Home/Pro/Enterprise) and all Windows 11 builds, **without one of these 4 keys**:
+     - `setup.exe` ignores `RedirectSitesFromInternetExplorerPreventBHOInstall = 1` and silently reinstalls the BHO on every Edge update.
+     - `ie_to_edge_bho.dll` ignores `RedirectSitesFromInternetExplorerRedirectMode = 0`.
+   - With `FEATURE_BYPASS_SBE_D14030E5D684` present alongside `RedirectMode = 0` and `PreventBHOInstall = 1`, Edge updates stop reinstalling the BHO permanently, and even an enabled BHO stays 100% silent with zero upsell banners.
 </details>
 
 ---
