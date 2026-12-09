@@ -10,6 +10,31 @@ import (
 	"unicode/utf16"
 )
 
+// Build metadata injected via -ldflags in GitHub Actions or local builds.
+var (
+	Version   = "v2.0.0"
+	Commit    = "local"
+	BuildDate = "unknown"
+
+	// fckBypassSBEGUID is the binary GUID {FDD5E421-3BB0-4119-B0EF-F7DE2C1C93E7}
+	// embedded inside Windows 10 ieframe.dll / inetcpl.cpl / iertutil.dll for
+	// FCK::FEATURE_BYPASS_SBE_FDD5E421. Stripped completely from Windows 11 binaries.
+	fckBypassSBEGUID  = []byte{0x21, 0xE4, 0xD5, 0xFD, 0xB0, 0x3B, 0x19, 0x41, 0xB0, 0xEF, 0xF7, 0xDE, 0x2C, 0x1C, 0x93, 0xE7}
+	fckBypassSBENameU = encodeUTF16LE("FEATURE_BYPASS_SBE_FDD5E421")
+)
+
+// binaryHasBypassSBEFCK checks whether raw PE bytes contain the FEATURE_BYPASS_SBE_FDD5E421
+// FCK GUID (for ieframe.dll / inetcpl.cpl) or UTF-16LE key name (for iertutil.dll).
+func binaryHasBypassSBEFCK(raw []byte, requireName bool) bool {
+	if !bytes.Contains(raw, fckBypassSBEGUID) {
+		return false
+	}
+	if requireName && !bytes.Contains(raw, fckBypassSBENameU) {
+		return false
+	}
+	return true
+}
+
 // PatchTarget represents a located function in the PE binary to be patched.
 type PatchTarget struct {
 	Name       string
@@ -909,62 +934,4 @@ func locateTargetsI386(filePath string, textSec *pe.Section, textData []byte, te
 		return results, fmt.Errorf("expected at least 1 I386 patch target in %s, but found %d", filePath, len(results))
 	}
 	return results, nil
-}
-
-// ComputePEChecksum calculates the standard Windows PE OptionalHeader.CheckSum.
-func ComputePEChecksum(data []byte, checksumOffset int) uint32 {
-	var sum uint64
-	length := len(data)
-	for i := 0; i < length; i += 2 {
-		if i == checksumOffset || i == checksumOffset+2 {
-			continue
-		}
-		var word uint16
-		if i+1 < length {
-			word = binary.LittleEndian.Uint16(data[i : i+2])
-		} else {
-			word = uint16(data[i])
-		}
-		sum += uint64(word)
-		sum = (sum & 0xFFFF) + (sum >> 16)
-	}
-	sum = (sum & 0xFFFF) + (sum >> 16)
-	sum += uint64(length)
-	return uint32(sum)
-}
-
-// PatchPEFile reads srcPath, applies all located patches, updates the PE CheckSum, and writes to dstPath.
-func PatchPEFile(srcPath, dstPath string) ([]PatchTarget, error) {
-	targets, err := LocateTargets(srcPath)
-	if err != nil {
-		return targets, err
-	}
-
-	raw, err := os.ReadFile(srcPath)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, t := range targets {
-		if t.FileOffset == 0 {
-			continue
-		}
-		copy(raw[t.FileOffset:int(t.FileOffset)+len(t.PatchBytes)], t.PatchBytes)
-	}
-
-	// Update PE header CheckSum
-	if len(raw) >= 0x40 {
-		peHdrOff := int(binary.LittleEndian.Uint32(raw[0x3C:0x40]))
-		// OptionalHeader starts at peHdrOff + 24; CheckSum is at OptionalHeader + 64
-		csumOff := peHdrOff + 24 + 64
-		if csumOff+4 <= len(raw) {
-			newSum := ComputePEChecksum(raw, csumOff)
-			binary.LittleEndian.PutUint32(raw[csumOff:csumOff+4], newSum)
-		}
-	}
-
-	if err := os.WriteFile(dstPath, raw, 0755); err != nil {
-		return nil, err
-	}
-	return targets, nil
 }

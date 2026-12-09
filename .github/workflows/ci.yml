@@ -33,9 +33,9 @@ jobs:
           GOOS=linux   GOARCH=amd64 go vet ./...
 
       - name: Generate Windows PE resources (.syso)
-        run: go run ./tools/genrsrc -version 0.0.0 -out .
+        run: go run ./tools/genrsrc -version 2.0.0 -out .
 
-      - name: Cross-compile Windows AMD64 & ARM64 GUI + Engine binaries
+      - name: Cross-compile Windows AMD64 & ARM64 binaries
         run: |
           mkdir -p dist
           COMMIT=$(git rev-parse --short HEAD)

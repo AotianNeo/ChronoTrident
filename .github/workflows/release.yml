@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.1.0). Leave empty when running on a tag ref.'
+        description: 'Release tag (e.g. v2.0.0). Leave empty when running on a tag ref.'
         required: false
         type: string
 
@@ -72,11 +72,9 @@ jobs:
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/chronotrident_amd64.exe .
           CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/chronotrident_arm64.exe .
 
-          # Portable zip bundles with bilingual documentation & license
           zip -j "dist/ChronoTrident_${TAG}_windows_amd64.zip" dist/chronotrident_amd64.exe README.md README_zh.md LICENSE
           zip -j "dist/ChronoTrident_${TAG}_windows_arm64.zip" dist/chronotrident_arm64.exe README.md README_zh.md LICENSE
 
-          # Checksums
           (cd dist && sha256sum chronotrident_amd64.exe chronotrident_arm64.exe "ChronoTrident_${TAG}_windows_amd64.zip" "ChronoTrident_${TAG}_windows_arm64.zip" > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
@@ -86,17 +84,19 @@ jobs:
           cat > release_body.md <<EOF
           ## ⚡ ChronoTrident ${TAG}
 
-          **Zero-Tamper Runtime Subsystem Resurrector for Windows 10/11 & Hybrid Silicon (AMD64 + ARM64 / WoA)**
+          **Minimal-Injection, Zero-Disk-Tamper IE11 Resurrector for Windows 10/11 & Hybrid Silicon (AMD64 + ARM64 / WoA)**
+
+          ### Architecture Highlights / 核心特性
+          - **Win10 (SAC 20H2~22H2 & LTSC)**: 100% zero-injection pure registry mode via Microsoft's native `FEATURE_BYPASS_SBE_FDD5E421` + `FEATURE_BYPASS_SBE_D14030E5D684` (no IFEO, no resident binary).
+          - **All Platforms Edge BHO Defense**: Zero-injection policy gate unlock (`FEATURE_BYPASS_SBE_D14030E5D684`) + `RedirectMode=0` + `PreventBHOInstall=1`, surviving Edge auto-updates.
+          - **Win11 & WoA (AMD64 / ARM64X / CHPE32)**: Strict untouched command line + surgical in-memory patch only when required + **immediate `DebugActiveProcessStop` detach** (0 resident process, `PEB.BeingDebugged = 0`).
+          - **Zero-Overhead Passthrough**: Non-`inetcpl` `rundll32.exe` / `control.exe` calls detach instantaneously before entry with zero memory modification.
 
           ### Downloads / 下载说明
-          - **\`chronotrident_amd64.exe\`** — Intel / AMD 64-bit Windows (双击直接启动原生纯 Go GUI 安装器，同时内置 IFEO 引擎与 CLI)
-          - **\`chronotrident_arm64.exe\`** — Windows on ARM (Snapdragon X / SQ / Apple Silicon VM，双击直接启动纯 Go GUI 安装器)
-          - **\`ChronoTrident_${TAG}_windows_*.zip\`** — Portable archives including bilingual READMEs & MIT License
-          - **\`SHA256SUMS.txt\`** — SHA-256 verification checksums
-
-          ### Quick Start / 快速上手
-          1. **GUI Mode (Recommended)**: Double-click \`chronotrident_amd64.exe\` or \`chronotrident_arm64.exe\` — auto-adapts to Windows Light/Dark theme, High-DPI, and Chinese/English UI, with one-click UAC elevation and real-time PE signature self-check.
-          2. **CLI Mode**: Run \`chronotrident_amd64.exe --install-ifeo --with-cpl\` in an elevated terminal.
+          - **\`chronotrident_amd64.exe\`** — Intel / AMD 64-bit Windows (双击自动 UAC 提权安装，亦支持命令行)
+          - **\`chronotrident_arm64.exe\`** — Windows on ARM (Snapdragon X / SQ / Apple Silicon VM)
+          - **\`ChronoTrident_${TAG}_windows_*.zip\`** — Portable archives with bilingual READMEs & MIT License
+          - **\`SHA256SUMS.txt\`** — SHA-256 checksums
 
           ### Checksums (SHA-256)
           \`\`\`text
