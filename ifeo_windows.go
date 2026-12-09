@@ -460,7 +460,58 @@ func publicDesktopShortcutPath() string {
 	return filepath.Join(pubDesktop, "Desktop", "Internet Explorer.lnk")
 }
 
-// QuerySystemStatus probes OS version, elevation, IFEO hooks, Edge BHO, and IE options.
+var (
+	nativeFCKOnce      sync.Once
+	nativeFCKSupported bool
+)
+
+// detectNativeWin10FCKSupport inspects Windows build, architecture, and the live
+// System32 iertutil.dll / ieframe.dll binaries to determine if Windows 10's built-in
+// FEATURE_BYPASS_SBE_FDD5E421 (or pre-deprecation LTSC) allows zero-hook resurrection.
+func detectNativeWin10FCKSupport(osBuild uint32) bool {
+	nativeFCKOnce.Do(func() {
+		// Windows 11 (22000+) stripped FEATURE_BYPASS_SBE_FDD5E421 from ieframe.dll/inetcpl.cpl.
+		// Windows on ARM (arm64) uses IFEO to neutralize the WOW64 ThunkTo64BitFrame ping-pong bug.
+		if osBuild >= 22000 || runtime.GOARCH == "arm64" {
+			nativeFCKSupported = false
+			return
+		}
+		winDir := os.Getenv("WINDIR")
+		if winDir == "" {
+			winDir = `C:\Windows`
+		}
+		iertPath := filepath.Join(winDir, `System32\iertutil.dll`)
+		ieframePath := filepath.Join(winDir, `System32\ieframe.dll`)
+
+		iertRaw, err1 := os.ReadFile(iertPath)
+		ieframeRaw, err2 := os.ReadFile(ieframePath)
+		if err1 == nil && err2 == nil {
+			if binaryHasBypassSBEFCK(iertRaw, true) && binaryHasBypassSBEFCK(ieframeRaw, false) {
+				nativeFCKSupported = true
+				return
+			}
+			// Pre-deprecation Win10 builds (e.g. LTSC 2019 / early 19041) have neither
+			// SBEUtil::InitOnceIsSBEEnabled nor FCK; no IFEO debugger is required there either.
+			if targets, err := LocateTargets(ieframePath); err == nil {
+				hasSBE := false
+				for _, t := range targets {
+					if strings.Contains(t.Name, "InitOnceIsSBEEnabled") || strings.Contains(t.Name, "InitOnceIsStandaloneIEDisabled") {
+						hasSBE = true
+						break
+					}
+				}
+				if !hasSBE {
+					nativeFCKSupported = true
+					return
+				}
+			}
+		}
+		nativeFCKSupported = false
+	})
+	return nativeFCKSupported
+}
+
+// QuerySystemStatus probes OS version, elevation, Win10 FCK capability, IFEO hooks, Edge BHO, and IE options.
 func QuerySystemStatus() SystemStatus {
 	st := SystemStatus{
 		IsAdmin: IsElevated(),
@@ -479,6 +530,7 @@ func QuerySystemStatus() SystemStatus {
 	var vi rtlOSVersionInfoExW
 	vi.dwOSVersionInfoSize = uint32(unsafe.Sizeof(vi))
 	procRtlGetVersion.Call(uintptr(unsafe.Pointer(&vi)))
+	st.OSBuild = vi.dwBuildNumber
 
 	osLabel := fmt.Sprintf("Windows %d.%d", vi.dwMajorVersion, vi.dwMinorVersion)
 	if vi.dwMajorVersion == 10 {
@@ -503,6 +555,13 @@ func QuerySystemStatus() SystemStatus {
 		st.OSName = fmt.Sprintf("%s %s (Build %d%s)", osLabel, displayVer, vi.dwBuildNumber, ubrStr)
 	} else {
 		st.OSName = fmt.Sprintf("%s (Build %d%s)", osLabel, vi.dwBuildNumber, ubrStr)
+	}
+
+	st.NativeFCKSupported = detectNativeWin10FCKSupport(st.OSBuild)
+	if st.NativeFCKSupported {
+		st.RecommendedMode = ModeNativeFCK
+	} else {
+		st.RecommendedMode = ModeIFEO
 	}
 
 	if _, err := os.Stat(installedExe); err == nil {
@@ -552,13 +611,22 @@ func QuerySystemStatus() SystemStatus {
 		k.Close()
 	}
 
-	// Win10 FCK check
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`, registry.QUERY_VALUE); err == nil {
-		if v, _, err := k.GetIntegerValue("*"); err == nil && v == 1 {
-			st.FCKEnabled = true
+	// Win10 FCK check (verify both 64-bit and WOW6432Node views)
+	fckOK := 0
+	for _, fp := range []string{
+		`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
+		`SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
+	} {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, fp, registry.QUERY_VALUE); err == nil {
+			vStar, _, errS := k.GetIntegerValue("*")
+			vIE, _, errI := k.GetIntegerValue("iexplore.exe")
+			if (errS == nil && vStar == 1) || (errI == nil && vIE == 1) {
+				fckOK++
+			}
+			k.Close()
 		}
-		k.Close()
 	}
+	st.FCKEnabled = fckOK == 2
 
 	// PROTECTEDMODE64 Advanced Option check
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Internet Explorer\AdvancedOptions\CRYPTO\PROTECTEDMODE64`, registry.QUERY_VALUE); err == nil {
@@ -589,9 +657,24 @@ func QuerySystemStatus() SystemStatus {
 	return st
 }
 
-// InstallIFEO preserves CLI compatibility with default recommended options.
+// InstallAuto selects the optimal strategy for the current OS:
+// Win10 x64/x86 with FEATURE_BYPASS_SBE_FDD5E421 -> Native Registry-Only (zero IFEO hooks);
+// Win11 / ARM64 / ESU builds without FCK -> Full IFEO Runtime Engine.
+func InstallAuto(alsoHookControlPanel bool) error {
+	return InstallWithOptions(InstallOptions{
+		Mode:               ModeAuto,
+		HookControlPanel:   alsoHookControlPanel,
+		RestoreAdv64Option: true,
+		EnableIsolation64:  false,
+		CreateDesktopIcon:  true,
+		Logger:             func(s string) { fmt.Println(s) },
+	})
+}
+
+// InstallIFEO explicitly installs the IFEO Debugger engine (preserves --install-ifeo CLI semantics).
 func InstallIFEO(alsoHookControlPanel bool) error {
 	return InstallWithOptions(InstallOptions{
+		Mode:               ModeIFEO,
 		HookControlPanel:   alsoHookControlPanel,
 		RestoreAdv64Option: true,
 		EnableIsolation64:  false,
@@ -609,73 +692,95 @@ func InstallWithOptions(opts InstallOptions) error {
 		}
 	}
 
-	selfPath, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(installDirPath, 0755); err != nil {
-		return fmt.Errorf("mkdir %s: %w", installDirPath, err)
-	}
-	// Clean any stale backup from previous live upgrade
-	_ = os.Remove(installedExe + ".old")
-
-	if !strings.EqualFold(selfPath, installedExe) {
-		raw, err := os.ReadFile(selfPath)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(installedExe, raw, 0755); err != nil {
-			// If chronotrident.exe is currently in use (an active IE session),
-			// Windows allows renaming a running executable before placing the new binary.
-			backupPath := installedExe + ".old"
-			_ = os.Remove(backupPath)
-			if renErr := os.Rename(installedExe, backupPath); renErr != nil {
-				return fmt.Errorf("copy to %s: %w", installedExe, err)
-			}
-			if writeErr := os.WriteFile(installedExe, raw, 0755); writeErr != nil {
-				_ = os.Rename(backupPath, installedExe)
-				return fmt.Errorf("write %s after rename: %w", installedExe, writeErr)
-			}
-			logf("[*] Upgraded active binary cleanly via atomic rename -> %s", installedExe)
-		} else {
-			logf("[+] Deployed binary -> %s", installedExe)
-		}
-	} else {
-		logf("[*] Running directly from %s", installedExe)
+	mode := opts.Mode
+	if mode == "" || mode == ModeAuto {
+		st := QuerySystemStatus()
+		mode = st.RecommendedMode
 	}
 
-	debuggerVal := fmt.Sprintf(`"%s" --ifeo`, installedExe)
-
-	// 1. Register IFEO for iexplore.exe (and optionally rundll32.exe & control.exe)
-	targets := []string{"iexplore.exe"}
-	if opts.HookControlPanel {
-		targets = append(targets, "rundll32.exe", "control.exe")
-	}
-
-	for _, t := range targets {
-		keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
-		k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, keyPath, registry.SET_VALUE)
-		if err != nil {
-			return fmt.Errorf("create IFEO key %s: %w", keyPath, err)
-		}
-		if err := k.SetStringValue("Debugger", debuggerVal); err != nil {
-			k.Close()
-			return err
-		}
-		k.Close()
-		logf("[+] Registered IFEO Debugger for %-14s -> %s", t, debuggerVal)
-	}
-
-	// If user unchecked Control Panel hook during re-install, remove old CPL IFEO hooks cleanly.
-	if !opts.HookControlPanel {
-		for _, t := range []string{"rundll32.exe", "control.exe"} {
+	if mode == ModeNativeFCK {
+		logf("[*] Mode: Win10 Native Registry-Only (FEATURE_BYPASS_SBE_FDD5E421 — zero IFEO hooks, zero process overhead)")
+		// Clean up any stale ChronoTrident IFEO hooks if switching from IFEO to Native Registry mode.
+		for _, t := range []string{"iexplore.exe", "rundll32.exe", "control.exe"} {
 			keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
 			if k, err := registry.OpenKey(registry.LOCAL_MACHINE, keyPath, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
 				if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
 					_ = k.DeleteValue("Debugger")
-					logf("[-] Cleared optional Control Panel IFEO hook on %s", t)
+					logf("[-] Cleared previous IFEO Debugger on %s (not needed in Win10 Native FCK mode)", t)
 				}
 				k.Close()
+			}
+		}
+	} else {
+		logf("[*] Mode: IFEO Zero-Tamper Dynamic Runtime Interceptor")
+		selfPath, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(installDirPath, 0755); err != nil {
+			return fmt.Errorf("mkdir %s: %w", installDirPath, err)
+		}
+		// Clean any stale backup from previous live upgrade
+		_ = os.Remove(installedExe + ".old")
+
+		if !strings.EqualFold(selfPath, installedExe) {
+			raw, err := os.ReadFile(selfPath)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(installedExe, raw, 0755); err != nil {
+				// If chronotrident.exe is currently in use (an active IE session),
+				// Windows allows renaming a running executable before placing the new binary.
+				backupPath := installedExe + ".old"
+				_ = os.Remove(backupPath)
+				if renErr := os.Rename(installedExe, backupPath); renErr != nil {
+					return fmt.Errorf("copy to %s: %w", installedExe, err)
+				}
+				if writeErr := os.WriteFile(installedExe, raw, 0755); writeErr != nil {
+					_ = os.Rename(backupPath, installedExe)
+					return fmt.Errorf("write %s after rename: %w", installedExe, writeErr)
+				}
+				logf("[*] Upgraded active binary cleanly via atomic rename -> %s", installedExe)
+			} else {
+				logf("[+] Deployed binary -> %s", installedExe)
+			}
+		} else {
+			logf("[*] Running directly from %s", installedExe)
+		}
+
+		debuggerVal := fmt.Sprintf(`"%s" --ifeo`, installedExe)
+
+		// 1. Register IFEO for iexplore.exe (and optionally rundll32.exe & control.exe)
+		targets := []string{"iexplore.exe"}
+		if opts.HookControlPanel {
+			targets = append(targets, "rundll32.exe", "control.exe")
+		}
+
+		for _, t := range targets {
+			keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
+			k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, keyPath, registry.SET_VALUE)
+			if err != nil {
+				return fmt.Errorf("create IFEO key %s: %w", keyPath, err)
+			}
+			if err := k.SetStringValue("Debugger", debuggerVal); err != nil {
+				k.Close()
+				return err
+			}
+			k.Close()
+			logf("[+] Registered IFEO Debugger for %-14s -> %s", t, debuggerVal)
+		}
+
+		// If user unchecked Control Panel hook during re-install, remove old CPL IFEO hooks cleanly.
+		if !opts.HookControlPanel {
+			for _, t := range []string{"rundll32.exe", "control.exe"} {
+				keyPath := `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\` + t
+				if k, err := registry.OpenKey(registry.LOCAL_MACHINE, keyPath, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
+					if dbg, _, err := k.GetStringValue("Debugger"); err == nil && strings.Contains(strings.ToLower(dbg), "chronotrident") {
+						_ = k.DeleteValue("Debugger")
+						logf("[-] Cleared optional Control Panel IFEO hook on %s", t)
+					}
+					k.Close()
+				}
 			}
 		}
 	}
@@ -686,15 +791,20 @@ func InstallWithOptions(opts InstallOptions) error {
 		`SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
 	}
 	for _, fp := range fckPaths {
-		if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, fp, registry.SET_VALUE); err == nil {
-			_ = k.SetDWordValue("*", 1)
-			_ = k.SetDWordValue("iexplore.exe", 1)
-			_ = k.SetDWordValue("rundll32.exe", 1)
-			_ = k.SetDWordValue("control.exe", 1)
-			k.Close()
+		k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, fp, registry.SET_VALUE)
+		if err != nil {
+			if mode == ModeNativeFCK {
+				return fmt.Errorf("create FCK key %s: %w", fp, err)
+			}
+			continue
 		}
+		_ = k.SetDWordValue("*", 1)
+		_ = k.SetDWordValue("iexplore.exe", 1)
+		_ = k.SetDWordValue("rundll32.exe", 1)
+		_ = k.SetDWordValue("control.exe", 1)
+		k.Close()
 	}
-	logf("[+] Enabled HKLM FEATURE_BYPASS_SBE_FDD5E421 wildcard (* = 1)")
+	logf("[+] Enabled HKLM FEATURE_BYPASS_SBE_FDD5E421 (64-bit & WOW6432Node: *, iexplore.exe, rundll32.exe, control.exe)")
 
 	// 3. Ensure IconsVisible = 1 and ShowIconsCommand in both 64-bit and WOW6432Node
 	for _, infoKey := range []string{
@@ -815,6 +925,16 @@ func UninstallWithOptions(opts UninstallOptions) error {
 			logf("[-] Removed IFEO Debugger from %s", t)
 		}
 		k.Close()
+	}
+
+	// Remove Win10 FEATURE_BYPASS_SBE_FDD5E421 keys (both 64-bit and WOW6432Node)
+	for _, fp := range []string{
+		`SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
+		`SOFTWARE\WOW6432Node\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BYPASS_SBE_FDD5E421`,
+	} {
+		if err := registry.DeleteKey(registry.LOCAL_MACHINE, fp); err == nil {
+			logf("[-] Removed %s", fp)
+		}
 	}
 
 	if opts.RemoveDesktopIcon {

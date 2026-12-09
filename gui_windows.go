@@ -360,44 +360,50 @@ type uiStrings struct {
 	badgeStdUser  string
 	lblOS         string
 	lblArch       string
-	itemIEHook    string
-	itemCPLHook   string
-	itemEdgeGuard string
-	itemAdv64     string
-	stActive      string
-	stNotInst     string
-	stEnabled     string
-	stDisabled    string
-	stNeutralized string
-	stBHOPresent  string
-	stNotConfig   string
-	stRestored    string
-	stHidden      string
-	secOptions    string
-	chkCPL        string
-	chkAdv64      string
-	chkShortcut   string
-	chkIso64      string
-	btnInstall    string
-	btnUpgrade    string
-	btnUninstall  string
-	btnScan       string
-	btnLaunchIE   string
-	btnIEOpts     string
-	footerHint    string
-	logReady      string
-	logElevating  string
-	logElevCancel string
-	logInstStart  string
-	logInstDone   string
-	logInstFail   string
-	logUninStart  string
-	logUninDone   string
-	logUninFail   string
-	logScanStart  string
-	logScanDone   string
-	logLaunchIE   string
-	logLaunchOpts string
+	itemIEHook       string
+	itemNativeFCK    string
+	itemCPLHook      string
+	itemEdgeGuard    string
+	itemAdv64        string
+	stActive         string
+	stActiveNoHook   string
+	stNotInst        string
+	stEnabled        string
+	stRestoredNative string
+	stDisabled       string
+	stNeutralized    string
+	stBHOPresent     string
+	stNotConfig      string
+	stRestored       string
+	stHidden         string
+	secOptions       string
+	chkCPL           string
+	chkForceIFEO     string
+	chkAdv64         string
+	chkShortcut      string
+	chkIso64         string
+	btnInstall       string
+	btnUpgrade       string
+	btnUninstall     string
+	btnScan          string
+	btnLaunchIE      string
+	btnIEOpts        string
+	footerHint       string
+	logReady         string
+	logReadyWin10    string
+	logElevating     string
+	logElevCancel    string
+	logInstStart     string
+	logInstStartFCK  string
+	logInstDone      string
+	logInstFail      string
+	logUninStart     string
+	logUninDone      string
+	logUninFail      string
+	logScanStart     string
+	logScanDone      string
+	logLaunchIE      string
+	logLaunchOpts    string
 }
 
 func getStrings(zh bool) uiStrings {
@@ -412,94 +418,106 @@ func getStrings(zh bool) uiStrings {
 			badgeStdUser:  "标准用户 (执行时自动提权)",
 			lblOS:         "系统版本",
 			lblArch:       "运行架构",
-			itemIEHook:    "IE 内核 IFEO 拦截",
-			itemCPLHook:   "控制面板主页复原",
-			itemEdgeGuard: "Edge BHO 与策略防护",
-			itemAdv64:     "64 位增强保护选项",
-			stActive:      "已激活",
-			stNotInst:     "未安装",
-			stEnabled:     "已启用",
-			stDisabled:    "未启用",
-			stNeutralized: "已中和 (无重定向)",
-			stBHOPresent:  "检测到 Edge BHO",
-			stNotConfig:   "未配置",
-			stRestored:    "已恢复显示",
-			stHidden:      "系统默认隐藏",
-			secOptions:    "部署配置选项",
-			chkCPL:        "拦截控制面板 (rundll32 / control) — 恢复 Internet 选项「主页」设置",
-			chkAdv64:      "恢复高级选项「针对增强保护模式启用 64 位进程」复选框 (PROTECTEDMODE64)",
-			chkShortcut:   "在公共桌面创建 Internet Explorer 快捷方式",
-			chkIso64:      "启用 64 位标签页进程 (Isolation64Bit=1，不勾选可兼容 32 位 ActiveX)",
-			btnInstall:    "一键安装",
-			btnUpgrade:    "重新部署",
-			btnUninstall:  "卸载还原",
-			btnScan:       "特征码自检",
-			btnLaunchIE:   "启动 IE",
-			btnIEOpts:     "Internet 选项",
-			footerHint:    "零磁盘篡改 · SFC / WRP 免疫 · 跨 Windows 累积更新持久生效",
-			logReady:      "就绪。可点击「特征码自检」实时校验本机系统二进制，或直接「一键安装」。",
-			logElevating:  "当前为标准用户权限，正在通过 UAC 请求管理员提权并继续操作...",
-			logElevCancel: "已取消 UAC 提权请求。",
-			logInstStart:  "开始部署 ChronoTrident IFEO 内核拦截引擎...",
-			logInstDone:   "部署完成！现在可直接点击「启动 IE」或「Internet 选项」验证效果。",
-			logInstFail:   "部署失败：%v",
-			logUninStart:  "开始无损卸载 ChronoTrident IFEO 拦截项...",
-			logUninDone:   "卸载完成，已无损移除所有 IFEO 调试器键值。",
-			logUninFail:   "卸载失败：%v",
-			logScanStart:  "正在并发扫描系统 ieframe.dll / inetcpl.cpl / iexplore.exe 特征码...",
-			logScanDone:   "扫描完成：共检测 %d 个系统 PE 文件，精准命中 %d 个运行时补丁锚点。",
-			logLaunchIE:   "正在拉起 Internet Explorer...",
-			logLaunchOpts: "正在打开 Internet 属性 (inetcpl.cpl)...",
+			itemIEHook:       "IE 内核 IFEO 拦截",
+			itemNativeFCK:    "Win10 原生注册表旁路",
+			itemCPLHook:      "控制面板主页复原",
+			itemEdgeGuard:    "Edge BHO 与策略防护",
+			itemAdv64:        "64 位增强保护选项",
+			stActive:         "已激活",
+			stActiveNoHook:   "已激活 (免挂钩)",
+			stNotInst:        "未安装",
+			stEnabled:        "已启用",
+			stRestoredNative: "原生已恢复",
+			stDisabled:       "未启用",
+			stNeutralized:    "已中和 (无重定向)",
+			stBHOPresent:     "检测到 Edge BHO",
+			stNotConfig:      "未配置",
+			stRestored:       "已恢复显示",
+			stHidden:         "系统默认隐藏",
+			secOptions:       "部署配置选项",
+			chkCPL:           "拦截控制面板 (rundll32 / control) — 恢复 Internet 选项「主页」设置",
+			chkForceIFEO:     "强制启用 IFEO 调试拦截（Win10 默认走纯注册表零挂钩方案，无需勾选）",
+			chkAdv64:         "恢复高级选项「针对增强保护模式启用 64 位进程」复选框 (PROTECTEDMODE64)",
+			chkShortcut:      "在公共桌面创建 Internet Explorer 快捷方式",
+			chkIso64:         "启用 64 位标签页进程 (Isolation64Bit=1，不勾选可兼容 32 位 ActiveX)",
+			btnInstall:       "一键安装",
+			btnUpgrade:       "重新部署",
+			btnUninstall:     "卸载还原",
+			btnScan:          "特征码自检",
+			btnLaunchIE:      "启动 IE",
+			btnIEOpts:        "Internet 选项",
+			footerHint:       "零磁盘篡改 · SFC / WRP 免疫 · 跨 Windows 累积更新持久生效",
+			logReady:         "就绪。可点击「特征码自检」实时校验本机系统二进制，或直接「一键安装」。",
+			logReadyWin10:    "检测到 Win10 原生 FCK 旁路支持（FEATURE_BYPASS_SBE_FDD5E421），默认采用「纯注册表零挂钩」方案。",
+			logElevating:     "当前为标准用户权限，正在通过 UAC 请求管理员提权并继续操作...",
+			logElevCancel:    "已取消 UAC 提权请求。",
+			logInstStart:     "开始部署 ChronoTrident IFEO 内核拦截引擎...",
+			logInstStartFCK:  "开始应用 Win10 纯注册表零挂钩复活方案（无 IFEO、无进程拦截）...",
+			logInstDone:      "部署完成！现在可直接点击「启动 IE」或「Internet 选项」验证效果。",
+			logInstFail:      "部署失败：%v",
+			logUninStart:     "开始无损卸载 ChronoTrident 配置项...",
+			logUninDone:      "卸载完成，已无损移除所有 IFEO 调试器及 FCK 旁路键值。",
+			logUninFail:      "卸载失败：%v",
+			logScanStart:     "正在并发扫描系统 ieframe.dll / inetcpl.cpl / iexplore.exe 特征码...",
+			logScanDone:      "扫描完成：共检测 %d 个系统 PE 文件，精准命中 %d 个运行时补丁锚点。",
+			logLaunchIE:      "正在拉起 Internet Explorer...",
+			logLaunchOpts:    "正在打开 Internet 属性 (inetcpl.cpl)...",
 		}
 	}
 	return uiStrings{
-		winTitle:      "ChronoTrident — Installer & Control Center",
-		subtitle:      "Zero-Tamper Internet Explorer & Trident Runtime Resurrector",
-		langBtn:       "中文",
-		secStatus:     "Environment & Kernel Hook Status",
-		btnRefresh:    "Refresh",
-		badgeAdmin:    "Administrator",
-		badgeStdUser:  "Standard User (Auto-UAC)",
-		lblOS:         "OS Build",
-		lblArch:       "Architecture",
-		itemIEHook:    "IE Kernel IFEO Hook",
-		itemCPLHook:   "Control Panel Homepage UI",
-		itemEdgeGuard: "Edge BHO & Redirect Guard",
-		itemAdv64:     "64-bit EPM Option",
-		stActive:      "Active",
-		stNotInst:     "Not Installed",
-		stEnabled:     "Enabled",
-		stDisabled:    "Disabled",
-		stNeutralized: "Neutralized",
-		stBHOPresent:  "Edge BHO Present",
-		stNotConfig:   "Not Configured",
-		stRestored:    "Restored in UI",
-		stHidden:      "Hidden by OS",
-		secOptions:    "Deployment Options",
-		chkCPL:        "Hook Control Panel (rundll32 / control) — Restore Homepage UI in inetcpl.cpl",
-		chkAdv64:      "Restore \"Enable 64-bit processes for Enhanced Protected Mode\" option",
-		chkShortcut:   "Create Internet Explorer shortcut on Public Desktop",
-		chkIso64:      "Enable 64-bit Tab Processes (Isolation64Bit=1; keep unchecked for 32-bit ActiveX)",
-		btnInstall:    "Install",
-		btnUpgrade:    "Reinstall",
-		btnUninstall:  "Uninstall",
-		btnScan:       "Scan System",
-		btnLaunchIE:   "Launch IE",
-		btnIEOpts:     "IE Options",
-		footerHint:    "Zero-Disk-Tamper · SFC / WRP Immune · Survives Windows Cumulative Updates",
-		logReady:      "Ready. Click 'Scan System' to verify PE signatures or click 'Install' to deploy.",
-		logElevating:  "Standard user detected. Requesting Administrator privileges via UAC...",
-		logElevCancel: "UAC elevation was canceled.",
-		logInstStart:  "Deploying ChronoTrident IFEO runtime interceptor...",
-		logInstDone:   "Deployment succeeded! Click 'Launch IE' or 'IE Options' to verify.",
-		logInstFail:   "Deployment failed: %v",
-		logUninStart:  "Removing ChronoTrident IFEO debugger hooks...",
-		logUninDone:   "Uninstalled cleanly. All IFEO hooks have been removed.",
-		logUninFail:   "Uninstall failed: %v",
-		logScanStart:  "Concurrently scanning ieframe.dll / inetcpl.cpl / iexplore.exe signatures...",
-		logScanDone:   "Scan finished: %d system PE binaries inspected, %d patch anchors verified.",
-		logLaunchIE:   "Launching Internet Explorer...",
-		logLaunchOpts: "Opening Internet Properties (inetcpl.cpl)...",
+		winTitle:         "ChronoTrident — Installer & Control Center",
+		subtitle:         "Zero-Tamper Internet Explorer & Trident Runtime Resurrector",
+		langBtn:          "中文",
+		secStatus:        "Environment & Kernel Hook Status",
+		btnRefresh:       "Refresh",
+		badgeAdmin:       "Administrator",
+		badgeStdUser:     "Standard User (Auto-UAC)",
+		lblOS:            "OS Build",
+		lblArch:          "Architecture",
+		itemIEHook:       "IE Kernel IFEO Hook",
+		itemNativeFCK:    "Win10 Native FCK Bypass",
+		itemCPLHook:      "Control Panel Homepage UI",
+		itemEdgeGuard:    "Edge BHO & Redirect Guard",
+		itemAdv64:        "64-bit EPM Option",
+		stActive:         "Active",
+		stActiveNoHook:   "Active (No Hook)",
+		stNotInst:        "Not Installed",
+		stEnabled:        "Enabled",
+		stRestoredNative: "Restored (FCK)",
+		stDisabled:       "Disabled",
+		stNeutralized:    "Neutralized",
+		stBHOPresent:     "Edge BHO Present",
+		stNotConfig:      "Not Configured",
+		stRestored:       "Restored in UI",
+		stHidden:         "Hidden by OS",
+		secOptions:       "Deployment Options",
+		chkCPL:           "Hook Control Panel (rundll32 / control) — Restore Homepage UI in inetcpl.cpl",
+		chkForceIFEO:     "Force IFEO Runtime Debugger Hook (Win10 defaults to zero-hook Registry-Only)",
+		chkAdv64:         "Restore \"Enable 64-bit processes for Enhanced Protected Mode\" option",
+		chkShortcut:      "Create Internet Explorer shortcut on Public Desktop",
+		chkIso64:         "Enable 64-bit Tab Processes (Isolation64Bit=1; keep unchecked for 32-bit ActiveX)",
+		btnInstall:       "Install",
+		btnUpgrade:       "Reinstall",
+		btnUninstall:     "Uninstall",
+		btnScan:          "Scan System",
+		btnLaunchIE:      "Launch IE",
+		btnIEOpts:        "IE Options",
+		footerHint:       "Zero-Disk-Tamper · SFC / WRP Immune · Survives Windows Cumulative Updates",
+		logReady:         "Ready. Click 'Scan System' to verify PE signatures or click 'Install' to deploy.",
+		logReadyWin10:    "Win10 native FCK bypass (FEATURE_BYPASS_SBE_FDD5E421) verified. Defaulting to zero-hook Registry-Only mode.",
+		logElevating:     "Standard user detected. Requesting Administrator privileges via UAC...",
+		logElevCancel:    "UAC elevation was canceled.",
+		logInstStart:     "Deploying ChronoTrident IFEO runtime interceptor...",
+		logInstStartFCK:  "Applying Win10 Registry-Only zero-hook bypass (no IFEO, no process overhead)...",
+		logInstDone:      "Deployment succeeded! Click 'Launch IE' or 'IE Options' to verify.",
+		logInstFail:      "Deployment failed: %v",
+		logUninStart:     "Removing ChronoTrident IFEO hooks and FCK registry keys...",
+		logUninDone:      "Uninstalled cleanly. All ChronoTrident hooks and FCK keys have been removed.",
+		logUninFail:      "Uninstall failed: %v",
+		logScanStart:     "Concurrently scanning ieframe.dll / inetcpl.cpl / iexplore.exe signatures...",
+		logScanDone:      "Scan finished: %d system PE binaries inspected, %d patch anchors verified.",
+		logLaunchIE:      "Launching Internet Explorer...",
+		logLaunchOpts:    "Opening Internet Properties (inetcpl.cpl)...",
 	}
 }
 
@@ -515,10 +533,11 @@ type guiApp struct {
 	startOpts GUIOptions
 
 	// Checkbox state
-	optCPL      bool
-	optAdv64    bool
-	optShortcut bool
-	optIso64    bool
+	optCPL       bool
+	optForceIFEO bool
+	optAdv64     bool
+	optShortcut  bool
+	optIso64     bool
 
 	// Hover tracking map[ctlID]bool
 	hovered map[int32]bool
@@ -626,21 +645,27 @@ func RunGUIInstaller(opts GUIOptions) int {
 	st := QuerySystemStatus()
 
 	app := &guiApp{
-		hInstance:   hInst,
-		dpi:         dpi,
-		isZh:        zh,
-		pal:         getPalette(dark),
-		str:         getStrings(zh),
-		status:      st,
-		startOpts:   opts,
-		optCPL:      opts.InstallOpts.HookControlPanel,
-		optAdv64:    opts.InstallOpts.RestoreAdv64Option,
-		optShortcut: opts.InstallOpts.CreateDesktopIcon,
-		optIso64:    opts.InstallOpts.EnableIsolation64 || st.Isolation64Enabled,
-		hovered:     make(map[int32]bool),
+		hInstance:    hInst,
+		dpi:          dpi,
+		isZh:         zh,
+		pal:          getPalette(dark),
+		str:          getStrings(zh),
+		status:       st,
+		startOpts:    opts,
+		optCPL:       opts.InstallOpts.HookControlPanel,
+		optForceIFEO: opts.InstallOpts.Mode == ModeIFEO || (!st.NativeFCKSupported && st.RecommendedMode == ModeIFEO),
+		optAdv64:     opts.InstallOpts.RestoreAdv64Option,
+		optShortcut:  opts.InstallOpts.CreateDesktopIcon,
+		optIso64:     opts.InstallOpts.EnableIsolation64 || st.Isolation64Enabled,
+		hovered:      make(map[int32]bool),
 	}
 	if opts.AutoAction == "install" {
 		app.optIso64 = opts.InstallOpts.EnableIsolation64
+		if opts.InstallOpts.Mode == ModeNativeFCK {
+			app.optForceIFEO = false
+		} else if opts.InstallOpts.Mode == ModeIFEO {
+			app.optForceIFEO = true
+		}
 	}
 	activeGUI = app
 
@@ -831,7 +856,11 @@ func (a *guiApp) createControls(hwnd uintptr) {
 	// Footer GitHub link button
 	a.hBtnGitHub = makeOwnerBtn(idBtnGitHub, 434, 592, 188, 22)
 
-	a.pushLog(a.str.logReady)
+	if a.status.NativeFCKSupported {
+		a.pushLog(a.str.logReadyWin10)
+	} else {
+		a.pushLog(a.str.logReady)
+	}
 }
 
 func hoverSubclassProc(hwnd, msg, wParam, lParam, uIdSubclass, dwRefData uintptr) uintptr {
@@ -1027,7 +1056,11 @@ func (a *guiApp) onCommand(id int32) {
 	case idBtnRefresh:
 		a.refreshStatus()
 	case idChkCPL:
-		a.optCPL = !a.optCPL
+		if a.status.NativeFCKSupported {
+			a.optForceIFEO = !a.optForceIFEO
+		} else {
+			a.optCPL = !a.optCPL
+		}
 		procInvalidateRect.Call(a.hChkCPL, 0, 0)
 	case idChkAdv64:
 		a.optAdv64 = !a.optAdv64
@@ -1059,12 +1092,24 @@ func (a *guiApp) onCommand(id int32) {
 	}
 }
 
+func (a *guiApp) selectedDeployMode() DeployMode {
+	if a.status.NativeFCKSupported && !a.optForceIFEO {
+		return ModeNativeFCK
+	}
+	return ModeIFEO
+}
+
 func (a *guiApp) buildElevateInstallArgs() string {
 	parts := []string{"--gui", "--auto-install"}
-	if a.optCPL {
-		parts = append(parts, "--with-cpl")
+	if a.selectedDeployMode() == ModeNativeFCK {
+		parts = append(parts, "--mode-fck", "--no-cpl")
 	} else {
-		parts = append(parts, "--no-cpl")
+		parts = append(parts, "--mode-ifeo")
+		if a.optCPL || a.status.NativeFCKSupported {
+			parts = append(parts, "--with-cpl")
+		} else {
+			parts = append(parts, "--no-cpl")
+		}
 	}
 	if !a.optAdv64 {
 		parts = append(parts, "--no-adv64")
@@ -1092,15 +1137,25 @@ func (a *guiApp) startInstall() {
 		return
 	}
 
+	mode := a.selectedDeployMode()
+	hookCPL := a.optCPL
+	if a.status.NativeFCKSupported {
+		hookCPL = mode == ModeIFEO
+	}
 	opts := InstallOptions{
-		HookControlPanel:   a.optCPL,
+		Mode:               mode,
+		HookControlPanel:   hookCPL,
 		RestoreAdv64Option: a.optAdv64,
 		EnableIsolation64:  a.optIso64,
 		CreateDesktopIcon:  a.optShortcut,
 		Logger:             a.pushLog,
 	}
 	a.setBusy(true)
-	a.pushLog(a.str.logInstStart)
+	if mode == ModeNativeFCK {
+		a.pushLog(a.str.logInstStartFCK)
+	} else {
+		a.pushLog(a.str.logInstStart)
+	}
 	go func() {
 		err := InstallWithOptions(opts)
 		if err != nil {
@@ -1312,9 +1367,17 @@ func (a *guiApp) drawStatusCard(hdc uintptr) {
 	fillSolidRect(hdc, rect{a.s(32), a.s(165), a.s(608), a.s(166)}, a.pal.divider)
 
 	// 2x2 Status telemetry grid
+	ieLabel := a.str.itemIEHook
 	ieDot, ieTxt := a.pal.grayDot, a.str.stNotInst
 	if a.status.IEHookInstalled && a.status.InstalledBinaryExists {
 		ieDot, ieTxt = a.pal.greenDot, a.str.stActive
+	} else if a.status.NativeFCKSupported {
+		ieLabel = a.str.itemNativeFCK
+		if a.status.FCKEnabled {
+			ieDot, ieTxt = a.pal.greenDot, a.str.stActiveNoHook
+		} else {
+			ieDot, ieTxt = a.pal.grayDot, a.str.stNotConfig
+		}
 	} else if a.status.IEHookInstalled {
 		ieDot, ieTxt = a.pal.amberDot, a.str.stActive
 	}
@@ -1322,6 +1385,8 @@ func (a *guiApp) drawStatusCard(hdc uintptr) {
 	cplDot, cplTxt := a.pal.grayDot, a.str.stDisabled
 	if a.status.CPLHookInstalled {
 		cplDot, cplTxt = a.pal.greenDot, a.str.stEnabled
+	} else if a.status.NativeFCKSupported && a.status.FCKEnabled {
+		cplDot, cplTxt = a.pal.greenDot, a.str.stRestoredNative
 	}
 
 	edgeDot, edgeTxt := a.pal.grayDot, a.str.stNotConfig
@@ -1336,7 +1401,7 @@ func (a *guiApp) drawStatusCard(hdc uintptr) {
 		advDot, advTxt = a.pal.greenDot, a.str.stRestored
 	}
 
-	a.drawStatusItem(hdc, a.s(32), a.s(176), a.s(280), a.str.itemIEHook, ieTxt, ieDot)
+	a.drawStatusItem(hdc, a.s(32), a.s(176), a.s(280), ieLabel, ieTxt, ieDot)
 	a.drawStatusItem(hdc, a.s(330), a.s(176), a.s(280), a.str.itemCPLHook, cplTxt, cplDot)
 	a.drawStatusItem(hdc, a.s(32), a.s(210), a.s(280), a.str.itemEdgeGuard, edgeTxt, edgeDot)
 	a.drawStatusItem(hdc, a.s(330), a.s(210), a.s(280), a.str.itemAdv64, advTxt, advDot)
@@ -1421,7 +1486,7 @@ func (a *guiApp) onDrawItem(dis *drawItemStruct) {
 		}
 		a.drawCard(memDC, 0, 0, w, h, bg, bg, a.s(8))
 		lbl := a.str.btnInstall
-		if a.status.IEHookInstalled {
+		if a.status.IsProtectionActive() {
 			lbl = a.str.btnUpgrade
 		}
 		if !a.status.IsAdmin && !disabled {
@@ -1490,6 +1555,9 @@ func (a *guiApp) onDrawItem(dis *drawItemStruct) {
 func (a *guiApp) checkboxInfo(id int32) (bool, string) {
 	switch id {
 	case idChkCPL:
+		if a.status.NativeFCKSupported {
+			return a.optForceIFEO, a.str.chkForceIFEO
+		}
 		return a.optCPL, a.str.chkCPL
 	case idChkAdv64:
 		return a.optAdv64, a.str.chkAdv64

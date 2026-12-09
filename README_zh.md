@@ -118,6 +118,9 @@ ChronoTrident 采用纯 Go 编译为单一绿色无依赖、零 CGO 的原生可
 - **实时内核遥测看板**：动态展示系统版本、架构、权限态、IFEO 拦截状态、控制面板主页复原、Edge BHO 防护及 `PROTECTEDMODE64` 状态。
 - **无感 UAC 自动提权**：普通用户双击即可立即查看状态和执行特征码自检；点击「一键安装」或「卸载还原」时自动拉起 UAC 提权并续跑安装流程。
 - **并发特征码自检**：多线程并发扫描本机 `ieframe.dll`、`inetcpl.cpl` 与 WoA `iexplore.exe`，实时校验所有运行时补丁锚点 RVA。
+- **Win10 / Win11 自适应双模式引擎**：
+  - **Windows 10（x64 / x86）**：动态扫描本机 `iertutil.dll` 与 `ieframe.dll`，校验微软原生旁路键 `FEATURE_BYPASS_SBE_FDD5E421`（GUID `{FDD5E421-3BB0-4119-B0EF-F7DE2C1C93E7}`）。命中后**默认采用「纯注册表零挂钩」方案**——不部署 EXE、不写 IFEO、零进程开销，同时中和 Edge BHO、恢复控制面板主页与 64 位增强保护选项；GUI 中亦保留可选「强制启用 IFEO」开关。
+  - **Windows 11 / Windows on ARM / 未来删去 FCK 的 Win10 ESU 更新**：自动无缝切换至 **IFEO 零磁盘篡改动态拦截引擎**。
 - **高级选项原地复原**：默认恢复 Internet 选项中被微软隐藏的「针对增强保护模式启用 64 位进程」复选框（`inetcpl.cpl,-4755`），并提供一键启动 IE 与打开 Internet 选项入口。
 
 | 简体中文界面 | English UI |
@@ -129,23 +132,29 @@ ChronoTrident 采用纯 Go 编译为单一绿色无依赖、零 CGO 的原生可
 以管理员身份打开 CMD 或 PowerShell，运行：
 
 ```cmd
-:: 为 Internet Explorer 及控制面板属性安装持久化 IFEO 拦截引擎
+:: 智能自动部署（Win10 x64 默认走纯注册表零挂钩；Win11 / WoA 自动启用 IFEO 引擎）
+chronotrident.exe --install
+
+:: 若需在任意系统上显式强制启用 IFEO 拦截引擎
 chronotrident.exe --install-ifeo --with-cpl
+
+:: 若需显式仅执行 Win10 纯注册表零挂钩方案（无 IFEO、不复制 EXE）
+chronotrident.exe --install-registry
 ```
 
 执行后程序会自动完成：
-1. 复制自身至受保护的系统级目录 `C:\ProgramData\ChronoTrident\chronotrident.exe`（支持 IE 运行期间原子重命名热升级）。
-2. 注册 `iexplore.exe`、`rundll32.exe` 和 `control.exe` 的 IFEO 映像劫持调试器。
+1. **Win10 x64/x86（二进制校验支持 FCK）**：直接写入 64 位与 32 位 `FEATURE_BYPASS_SBE_FDD5E421`，无需挂载 IFEO 调试器，零后台进程开销。
+2. **Win11 / Windows on ARM（或 `--install-ifeo`）**：复制自身至 `C:\ProgramData\ChronoTrident\chronotrident.exe`（支持 IE 运行期间原子重命名热升级），并注册 `iexplore.exe`、`rundll32.exe` 和 `control.exe` 的 IFEO 映像劫持调试器。
 3. 注入 Edge 反重定向组策略并深度清除残留 BHO 劫持键值。
 4. 恢复 Internet 选项高级面板中的 `PROTECTEDMODE64` 64 位增强保护复选框。
 5. 在公共桌面自动生成可正常使用的 Internet Explorer 快捷方式。
 
 ### 🧹 零残留平滑卸载
 
-若需将系统环境完全恢复至出厂初始状态，只需执行：
+若需将系统环境完全恢复至出厂初始状态，只需执行（同步清除 IFEO 调试器及 Win10 FCK 键值）：
 
 ```cmd
-chronotrident.exe --uninstall-ifeo
+chronotrident.exe --uninstall
 ```
 
 系统内所有的 IFEO 劫持注册表项、策略控制键均会被无损抹除，绝不损坏任何系统文件。

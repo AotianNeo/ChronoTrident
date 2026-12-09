@@ -114,6 +114,9 @@ Simply **double-click the executable** to launch the built-in Win32 Fluent GUI I
 - **Live Kernel Telemetry**: Inspects OS build, architecture, privilege status, IFEO hooks, Edge BHO presence, and `PROTECTEDMODE64` restoration in real time.
 - **Automatic UAC Elevation**: Standard users can inspect status and run PE signature self-checks immediately; clicking **Install** or **Uninstall** seamlessly elevates via UAC and executes automatically.
 - **Concurrent PE Signature Self-Check**: One-click multi-goroutine scan verifying live RVAs across `ieframe.dll`, `inetcpl.cpl`, and WoA `iexplore.exe`.
+- **Adaptive Dual-Engine Strategy**:
+  - **Windows 10 (x64 / x86)**: Dynamically probes `iertutil.dll` & `ieframe.dll` for Microsoft's built-in `FEATURE_BYPASS_SBE_FDD5E421` GUID (`{FDD5E421-3BB0-4119-B0EF-F7DE2C1C93E7}`). When supported, defaults to **Native Registry-Only Zero-Hook Mode** (no IFEO debugger keys, no binary copied to `ProgramData`, zero process overhead, full Edge BHO neutralization & `inetcpl.cpl` homepage restoration), with an optional checkbox to force IFEO if desired.
+  - **Windows 11 / Windows on ARM / Future Win10 ESU (without FCK)**: Automatically engages the **IFEO Zero-Tamper Dynamic Runtime Interceptor**.
 - **64-bit EPM Control**: Automatically restores the hidden `"Enable 64-bit processes for Enhanced Protected Mode*"` checkbox (`inetcpl.cpl,-4755`) in Internet Options and lets you toggle `Isolation64Bit` safely.
 
 | English UI | 简体中文界面 |
@@ -125,23 +128,29 @@ Simply **double-click the executable** to launch the built-in Win32 Fluent GUI I
 Open an elevated Command Prompt or PowerShell (`Run as Administrator`):
 
 ```cmd
-:: Install IFEO hook for Internet Explorer & Internet Properties (inetcpl.cpl)
+:: Smart Auto Install (Win10 x64: Native Registry-Only; Win11/WoA: IFEO + Control Panel)
+chronotrident.exe --install
+
+:: Or explicitly force IFEO runtime debugger hook on any Windows 10/11 system
 chronotrident.exe --install-ifeo --with-cpl
+
+:: Or explicitly apply Win10 Native Registry-Only mode (zero IFEO, no EXE deployed)
+chronotrident.exe --install-registry
 ```
 
-*That's it!* ChronoTrident will:
-1. Copy itself to `C:\ProgramData\ChronoTrident\chronotrident.exe` (supporting atomic in-place upgrades even while IE is running).
-2. Register the IFEO Debugger keys for `iexplore.exe`, `rundll32.exe`, and `control.exe`.
+*That's it!* ChronoTrident will automatically:
+1. On **Windows 10 x64/x86** (with verified `FEATURE_BYPASS_SBE_FDD5E421`): enable both 64-bit & WOW6432Node FCK keys with zero IFEO hooks and zero background processes.
+2. On **Windows 11 / Windows on ARM** (or `--install-ifeo`): copy itself to `C:\ProgramData\ChronoTrident\chronotrident.exe` (supporting atomic in-place upgrades even while IE is running) and register IFEO Debugger keys for `iexplore.exe`, `rundll32.exe`, and `control.exe`.
 3. Configure Edge anti-redirection policies and neutralize the Edge BHO keys.
 4. Restore the missing `PROTECTEDMODE64` checkbox in Internet Options.
 5. Generate an official Internet Explorer shortcut on the Public Desktop.
 
 ### 🧹 Non-Destructive Uninstall
 
-To completely revert the system to its initial state without leaving any residue:
+To completely revert the system to its initial state without leaving any residue (removes both IFEO hooks and Win10 FCK keys):
 
 ```cmd
-chronotrident.exe --uninstall-ifeo
+chronotrident.exe --uninstall
 ```
 
 ---
